@@ -268,8 +268,43 @@
             outline-offset: 2px;
         }
 
+        .btn-pdf-resep {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background-color: #ffffff;
+            color: #0d7a4a;
+            border: 1px solid #0d7a4a;
+            border-radius: 6px;
+            padding: 6px 12px;
+            min-height: 34px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .btn-pdf-resep:hover {
+            background-color: #e4f5ec;
+            border-color: #095c37;
+        }
+
+        .btn-pdf-resep:focus-visible {
+            outline: 2px solid var(--primary-dark);
+            outline-offset: 2px;
+        }
+
+        .action-btn-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
         @media (max-width: 640px) {
-            .btn-print-resep {
+            .btn-print-resep,
+            .btn-pdf-resep {
                 min-height: 44px;
                 padding: 8px 14px;
             }
@@ -536,7 +571,12 @@
                                 🕒 Masuk: {{ $alarm->waktu_terdeteksi?->format('H:i:s') }} ({{ $alarm->waktu_terdeteksi?->diffForHumans() }})
                             </div>
                         </div>
-                        <div>
+                        <div class="action-btn-group">
+                            @if($unit === 'apotek')
+                                <button type="button" class="btn-pdf-resep" data-kode="{{ $alarm->kode_permintaan }}" onclick="downloadResepPdf(this.dataset.kode)">
+                                    Simpan PDF
+                                </button>
+                            @endif
                             <button type="button" class="btn btn-ack" onclick="acknowledgeAlarm({{ $alarm->id }})">
                                 ✓ Tandai Selesai
                             </button>
@@ -593,7 +633,10 @@
                                 </td>
                                 @if($unit === 'apotek')
                                     <td>
-                                        <button type="button" class="btn-print-resep" data-kode="{{ $log->kode_permintaan }}" onclick="printResep(this.dataset.kode)">Cetak</button>
+                                        <div class="action-btn-group">
+                                            <button type="button" class="btn-print-resep" data-kode="{{ $log->kode_permintaan }}" onclick="printResep(this.dataset.kode)">Cetak</button>
+                                            <button type="button" class="btn-pdf-resep" data-kode="{{ $log->kode_permintaan }}" onclick="downloadResepPdf(this.dataset.kode)">PDF</button>
+                                        </div>
                                     </td>
                                 @endif
                             </tr>
@@ -934,7 +977,8 @@
                             </div>
                             ${alarm.keterangan ? `<div class="alarm-desc">${escapeHtml(alarm.keterangan)}</div>` : ''}
                         </div>
-                        <div>
+                        <div class="action-btn-group">
+                            ${UNIT === 'apotek' ? `<button type="button" class="btn-pdf-resep" data-kode="${escapeHtml(alarm.kode_permintaan)}" onclick="downloadResepPdf(this.dataset.kode)">Simpan PDF</button>` : ''}
                             <button type="button" class="btn btn-ack" onclick="acknowledgeAlarm(${alarm.id})">
                                 ✓ Tandai Selesai
                             </button>
@@ -967,7 +1011,7 @@
                     : '<span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>';
 
                 const actionCell = UNIT === 'apotek'
-                    ? `<td><button type="button" class="btn-print-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="printResep(this.dataset.kode)">Cetak</button></td>`
+                    ? `<td><div class="action-btn-group"><button type="button" class="btn-print-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="printResep(this.dataset.kode)">Cetak</button><button type="button" class="btn-pdf-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="downloadResepPdf(this.dataset.kode)">PDF</button></div></td>`
                     : '';
 
                 html += `
@@ -1127,6 +1171,14 @@
                 console.warn('QZ Tray tidak terhubung, fallback ke mode browser:', err);
                 setPrinterStatus(false, 'Printer: Mode Browser');
             }
+        }
+
+        // Unduh file PDF resep (khusus unit apotek)
+        function downloadResepPdf(kodePermintaan) {
+            if (UNIT !== 'apotek' || !kodePermintaan) return;
+            const encoded = encodeURIComponent(String(kodePermintaan).trim());
+            if (!encoded) return;
+            window.location.href = `${PRINT_RESEP_BASE_URL}/${encoded}/pdf`;
         }
 
         // Fallback cetak struk resep thermal 80mm via hidden iframe (modal browser)

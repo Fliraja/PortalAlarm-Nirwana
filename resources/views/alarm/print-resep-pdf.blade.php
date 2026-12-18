@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Resep Apotek - {{ $resep->no_rkm_medis }}</title>
+    <style>
+        @page {
+            size: A5 portrait;
+            margin: 12mm 14mm;
+        }
+
+        body {
+            font-family: DejaVu Sans, Arial, Helvetica, sans-serif;
+            font-size: 10.5pt;
+            line-height: 1.4;
+            color: #000000;
+            margin: 0;
+            padding: 0;
+        }
+
+        .kop-table {
+            width: 100%;
+            border-collapse: collapse;
+            border-bottom: 3px double #000000;
+            margin-bottom: 10px;
+        }
+
+        .kop-table td {
+            vertical-align: middle;
+            padding-bottom: 8px;
+        }
+
+        .kop-logo-cell {
+            width: 18mm;
+            text-align: left;
+        }
+
+        .kop-logo {
+            width: 16mm;
+            height: auto;
+        }
+
+        .kop-text-cell {
+            text-align: center;
+        }
+
+        .kop-title {
+            font-size: 13pt;
+            font-weight: bold;
+            margin-bottom: 2px;
+        }
+
+        .kop-sub {
+            font-size: 8.5pt;
+            line-height: 1.35;
+        }
+
+        .meta-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+        }
+
+        .meta-table td {
+            padding: 2px 0;
+            vertical-align: top;
+            font-size: 10pt;
+        }
+
+        .meta-label {
+            width: 30mm;
+            white-space: nowrap;
+        }
+
+        .meta-colon {
+            width: 4mm;
+            text-align: center;
+        }
+
+        .meta-value {
+            font-weight: bold;
+        }
+
+        .items-table {
+            width: 100%;
+            border-collapse: collapse;
+            border-top: 1px solid #000000;
+            margin-top: 4px;
+        }
+
+        .items-table td {
+            padding: 4px 0;
+            vertical-align: top;
+            font-size: 10pt;
+        }
+
+        .r-header {
+            font-weight: bold;
+            font-size: 10.5pt;
+            padding-top: 6px;
+            padding-bottom: 2px;
+        }
+
+        .col-no {
+            width: 8mm;
+            white-space: nowrap;
+        }
+
+        .col-name {
+            padding-right: 8px;
+        }
+
+        .col-qty {
+            width: 28mm;
+            text-align: right;
+            white-space: nowrap;
+            font-weight: bold;
+        }
+
+        .empty-items {
+            padding: 10px 0;
+            text-align: center;
+            font-size: 9.5pt;
+            border-bottom: 1px dashed #000000;
+        }
+
+        .signature-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 18px;
+        }
+
+        .signature-spacer {
+            width: 45%;
+        }
+
+        .signature-cell {
+            width: 55%;
+            text-align: center;
+            font-size: 9.5pt;
+        }
+
+        .tte-qr-slot {
+            height: 22mm;
+        }
+
+        .signature-doctor {
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <table class="kop-table">
+        <tr>
+            @if(! empty($kop['logo_data_uri']))
+                <td class="kop-logo-cell">
+                    <img class="kop-logo" src="{{ $kop['logo_data_uri'] }}" alt="Logo {{ $kop['nama_instansi'] }}">
+                </td>
+            @endif
+            <td class="kop-text-cell">
+                <div class="kop-title">{{ $kop['nama_instansi'] }}</div>
+                @if(! empty($kop['alamat_lengkap']))
+                    <div class="kop-sub">{{ $kop['alamat_lengkap'] }}</div>
+                @endif
+                @if(! empty($kop['kontak']))
+                    <div class="kop-sub">{{ $kop['kontak'] }}</div>
+                @endif
+                @if(! empty($kop['email']))
+                    <div class="kop-sub">E-mail : {{ $kop['email'] }}</div>
+                @endif
+            </td>
+        </tr>
+    </table>
+
+    <table class="meta-table">
+        <tr>
+            <td class="meta-label">Nama Pasien</td>
+            <td class="meta-colon">:</td>
+            <td class="meta-value">{{ $resep->nm_pasien }}</td>
+        </tr>
+        <tr>
+            <td class="meta-label">No. R.M.</td>
+            <td class="meta-colon">:</td>
+            <td class="meta-value">{{ $resep->no_rkm_medis }}</td>
+        </tr>
+        <tr>
+            <td class="meta-label">Penanggung</td>
+            <td class="meta-colon">:</td>
+            <td class="meta-value">{{ $resep->penanggung }}</td>
+        </tr>
+        <tr>
+            <td class="meta-label">Pemberi Resep</td>
+            <td class="meta-colon">:</td>
+            <td class="meta-value">{{ $resep->pemberi_resep }}</td>
+        </tr>
+    </table>
+
+    <table class="items-table">
+        @if($items->isNotEmpty())
+            <tr>
+                <td colspan="3" class="r-header">R/</td>
+            </tr>
+        @endif
+        @forelse($items as $item)
+            <tr>
+                <td class="col-no">{{ $item['no'] }}</td>
+                <td class="col-name">{{ $item['nama_brng'] }}</td>
+                <td class="col-qty">{{ $item['jml_formatted'] }}{{ $item['kode_sat'] !== '' ? ' ' . $item['kode_sat'] : '' }}</td>
+            </tr>
+        @empty
+            <tr>
+                <td colspan="3" class="empty-items">(Belum ada item obat tercatat. Periksa detail resep di Khanza.)</td>
+            </tr>
+        @endforelse
+    </table>
+
+    <table class="signature-table">
+        <tr>
+            <td class="signature-spacer"></td>
+            <td class="signature-cell">
+                <div>{{ $kop['kabupaten'] }}, {{ $tanggalResep }}</div>
+                <div class="tte-qr-slot" data-no-resep="{{ $resep->no_resep }}" data-kd-dokter="{{ $resep->kd_dokter }}">
+                    {{-- Tahap 2: render QR/barcode TTE dokter di sini --}}
+                </div>
+                <div class="signature-doctor">{{ $resep->pemberi_resep }}</div>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>

@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -41,6 +44,39 @@ class ResepPrintController extends Controller
             ],
             'items' => $payload['items']->values()->all(),
             'tanggal_resep' => $payload['tanggalResep'],
+        ]);
+    }
+
+    public function pdf(Request $request, string $noResep): Response
+    {
+        $payload = $this->fetchResepPayload($noResep);
+
+        $html = view('alarm.print-resep-pdf', [
+            'kop' => $payload['kop'],
+            'resep' => $payload['resep'],
+            'items' => $payload['items'],
+            'tanggalResep' => $payload['tanggalResep'],
+        ])->render();
+
+        $options = new Options();
+        $options->set('isRemoteEnabled', false);
+        $options->set('isHtml5ParserEnabled', true);
+        $options->set('defaultFont', 'DejaVu Sans');
+
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A5', 'portrait');
+        $dompdf->render();
+
+        $safeRm = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $payload['resep']->no_rkm_medis) ?: 'resep';
+        $safeDate = preg_replace('/[^0-9-]/', '', (string) $payload['tanggalResep']) ?: Carbon::today()->toDateString();
+        $filename = "Resep_{$safeRm}_{$safeDate}.pdf";
+        $disposition = $request->query('inline') === '1' ? 'inline' : 'attachment';
+
+        return response($dompdf->output(), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+            'Cache-Control' => 'no-store',
         ]);
     }
 
