@@ -41,7 +41,17 @@ class AlarmPageTest extends TestCase
         $response->assertStatus(200)
             ->assertSee('Apotek')
             ->assertSee('Nama Pasien')
-            ->assertSee('Jenis Rawat');
+            ->assertSee('Jenis Rawat')
+            ->assertSee('id="history-date-input"', false)
+            ->assertSee('id="history-search-input"', false);
+    }
+
+    public function test_unit_page_supports_historical_date_query_param(): void
+    {
+        $response = $this->get('/apotek?date=2026-12-14');
+        $response->assertStatus(200)
+            ->assertSee('Riwayat Permintaan Tanggal 14/12/2026')
+            ->assertSee('value="2026-12-14"', false);
     }
 
     public function test_invalid_unit_returns_404(): void

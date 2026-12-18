@@ -64,7 +64,7 @@ class AlarmLog extends Model
                 $join->on('a.kode_permintaan', '=', 'p.' . $keyColumn)
                     ->where('a.jenis', '=', $unit);
             })
-            ->whereDate('p.' . $dateColumn, $today)
+            ->where('p.' . $dateColumn, $today)
             ->whereNull('a.id')
             ->select('p.' . $keyColumn . ' as kode_permintaan', 'p.no_rawat')
             ->distinct()
@@ -85,6 +85,92 @@ class AlarmLog extends Model
             }
             \Illuminate\Support\Facades\DB::connection('khanza')->table('alarm_log')->insertOrIgnore($insertData);
         }
+    }
+
+    /**
+     * Ambil daftar riwayat permintaan berdasarkan tanggal dari tabel sumber Khanza
+     * (LEFT JOIN alarm_log), agar tanggal sebelum Portal Alarm aktif tetap muncul.
+     *
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    public static function fetchHistoryByDate(string $unit, string $date, int $limit = 300): \Illuminate\Support\Collection
+    {
+        $units = config('alarm.units', []);
+        if (! array_key_exists($unit, $units)) {
+            return collect();
+        }
+
+        $unitConfig = $units[$unit];
+        $sourceTable = $unitConfig['source_table'];
+        $keyColumn = $unitConfig['key_column'];
+        $dateColumn = $unitConfig['date_column'];
+        $timeColumn = $unitConfig['time_column'] ?? null;
+
+        $db = \Illuminate\Support\Facades\DB::connection('khanza');
+
+        $query = $db->table($sourceTable . ' as p')
+            ->leftJoin('alarm_log as a', function ($join) use ($unit, $keyColumn) {
+                $join->on('a.kode_permintaan', '=', 'p.' . $keyColumn)
+                    ->where('a.jenis', '=', $unit);
+            })
+            ->leftJoin('reg_periksa as rp', 'rp.no_rawat', '=', 'p.no_rawat')
+            ->leftJoin('pasien as ps', 'ps.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->where('p.' . $dateColumn, $date);
+
+        if ($timeColumn) {
+            $query->orderByDesc('p.' . $timeColumn);
+        }
+        $query->orderByDesc('p.' . $keyColumn);
+
+        return $query
+            ->limit($limit)
+            ->select([
+                'a.id as alarm_id',
+                $db->raw('p.' . $keyColumn . ' as kode_permintaan'),
+                'p.no_rawat',
+                'a.waktu_terdeteksi',
+                'a.waktu_ack',
+                $timeColumn ? $db->raw('p.' . $timeColumn . ' as jam_sumber') : $db->raw('NULL as jam_sumber'),
+                $db->raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
+                $db->raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
+            ])
+            ->get()
+            ->map(function ($row): array {
+                $hasAlarm = ! is_null($row->alarm_id);
+                $isAck = ! is_null($row->waktu_ack);
+
+                $waktuMasuk = '-';
+                if (! empty($row->waktu_terdeteksi)) {
+                    $waktuMasuk = \Carbon\Carbon::parse($row->waktu_terdeteksi)->format('H:i:s');
+                } elseif (! empty($row->jam_sumber) && $row->jam_sumber !== '00:00:00') {
+                    $waktuMasuk = substr((string) $row->jam_sumber, 0, 8);
+                }
+
+                $status = $isAck ? 'selesai' : ($hasAlarm ? 'menunggu' : 'arsip');
+
+                return [
+                    'id' => $hasAlarm ? (int) $row->alarm_id : null,
+                    'kode_permintaan' => (string) $row->kode_permintaan,
+                    'no_rawat' => (string) $row->no_rawat,
+                    'nama_pasien' => (string) ($row->nama_pasien ?? '-'),
+                    'jenis_rawat' => self::formatJenisRawat($row->raw_jenis_rawat),
+                    'waktu_masuk' => $waktuMasuk,
+                    'waktu_selesai' => $isAck ? \Carbon\Carbon::parse($row->waktu_ack)->format('H:i:s') : '-',
+                    'status' => $status,
+                    'is_ack' => $isAck,
+                ];
+            });
+    }
+
+    public static function formatJenisRawat(?string $value): string
+    {
+        $normalized = strtolower(trim((string) $value));
+
+        return match ($normalized) {
+            'ralan' => 'Ralan',
+            'ranap' => 'Ranap',
+            default => '-',
+        };
     }
 }
 
