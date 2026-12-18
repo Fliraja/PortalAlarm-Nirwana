@@ -65,48 +65,67 @@ class AlarmApiController extends Controller
             ->select($selectCols)
             ->get()
             ->map(function ($row) {
-                $row->jenis_rawat = $this->formatJenisRawat($row->raw_jenis_rawat);
+                $row->jenis_rawat = AlarmLog::formatJenisRawat($row->raw_jenis_rawat);
                 unset($row->raw_jenis_rawat);
                 return $row;
             });
 
         $today = Carbon::today()->toDateString();
-        $history = DB::connection('khanza')
-            ->table('alarm_log as a')
-            ->leftJoin($sourceTable . ' as p', 'p.' . $keyColumn, '=', 'a.kode_permintaan')
-            ->leftJoin('reg_periksa as rp', 'rp.no_rawat', '=', 'a.no_rawat')
-            ->leftJoin('pasien as ps', 'ps.no_rkm_medis', '=', 'rp.no_rkm_medis')
-            ->where('a.jenis', $unit)
-            ->whereDate('a.waktu_terdeteksi', $today)
-            ->orderBy('a.waktu_terdeteksi', 'desc')
-            ->take(50)
-            ->select([
-                'a.id',
-                'a.kode_permintaan',
-                'a.no_rawat',
-                'a.waktu_terdeteksi',
-                'a.waktu_ack',
-                DB::raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
-                DB::raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
-            ])
-            ->get()
-            ->map(function ($row) {
-                return [
-                    'id' => $row->id,
-                    'kode_permintaan' => (string) $row->kode_permintaan,
-                    'no_rawat' => (string) $row->no_rawat,
-                    'nama_pasien' => (string) ($row->nama_pasien ?? '-'),
-                    'jenis_rawat' => $this->formatJenisRawat($row->raw_jenis_rawat),
-                    'waktu_masuk' => $row->waktu_terdeteksi ? Carbon::parse($row->waktu_terdeteksi)->format('H:i:s') : '-',
-                    'waktu_selesai' => $row->waktu_ack ? Carbon::parse($row->waktu_ack)->format('H:i:s') : '-',
-                    'is_ack' => ! is_null($row->waktu_ack),
-                ];
-            });
+        $history = AlarmLog::fetchHistoryByDate($unit, $today, 300);
 
         return response()->json([
             'unit' => $unit,
             'polled_at' => $now->toIso8601String(),
             'active' => $active,
+            'history' => $history,
+        ]);
+    }
+
+    public function history(Request $request, string $unit): JsonResponse
+    {
+        $units = config('alarm.units', []);
+
+        if (! array_key_exists($unit, $units)) {
+            return response()->json([
+                'error' => 'Unit tidak valid. Unit tersedia: ' . implode(', ', array_keys($units)),
+            ], 404);
+        }
+
+        $today = Carbon::today()->toDateString();
+        $dateParam = trim((string) $request->query('date', $today));
+
+        if ($dateParam === '') {
+            $dateParam = $today;
+        }
+
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateParam) !== 1) {
+            return response()->json([
+                'error' => 'Format tanggal harus YYYY-MM-DD.',
+            ], 422);
+        }
+
+        try {
+            $parsed = Carbon::createFromFormat('!Y-m-d', $dateParam);
+            if (! $parsed || $parsed->format('Y-m-d') !== $dateParam) {
+                throw new \InvalidArgumentException('Tanggal tidak valid');
+            }
+        } catch (\Throwable) {
+            return response()->json([
+                'error' => 'Tanggal tidak valid.',
+            ], 422);
+        }
+
+        if ($dateParam === $today) {
+            AlarmLog::detectUnrecorded($unit);
+        }
+
+        $history = AlarmLog::fetchHistoryByDate($unit, $dateParam, 300);
+
+        return response()->json([
+            'unit' => $unit,
+            'date' => $dateParam,
+            'is_today' => $dateParam === $today,
+            'count' => $history->count(),
             'history' => $history,
         ]);
     }
@@ -129,16 +148,5 @@ class AlarmApiController extends Controller
             'id' => $alarm->id,
             'waktu_ack' => $alarm->waktu_ack?->toIso8601String(),
         ]);
-    }
-
-    private function formatJenisRawat(?string $value): string
-    {
-        $normalized = strtolower(trim((string) $value));
-
-        return match ($normalized) {
-            'ralan' => 'Ralan',
-            'ranap' => 'Ranap',
-            default => '-',
-        };
     }
 }

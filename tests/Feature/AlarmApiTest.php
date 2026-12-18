@@ -75,4 +75,36 @@ class AlarmApiTest extends TestCase
         // Cleanup
         $alarm->delete();
     }
+
+    public function test_history_endpoint_validates_unit_and_date(): void
+    {
+        $this->getJson('/api/alarm/unknown/history')
+            ->assertStatus(404);
+
+        $this->getJson('/api/alarm/apotek/history?date=14-12-2026')
+            ->assertStatus(422);
+
+        $this->getJson('/api/alarm/apotek/history?date=2026-02-30')
+            ->assertStatus(422);
+    }
+
+    public function test_history_endpoint_returns_historical_khanza_records_for_all_units(): void
+    {
+        foreach (['lab', 'radiologi', 'apotek'] as $unit) {
+            $response = $this->getJson("/api/alarm/{$unit}/history?date=2026-12-14");
+            $response->assertStatus(200)
+                ->assertJson([
+                    'unit' => $unit,
+                    'date' => '2026-12-14',
+                    'is_today' => false,
+                ])
+                ->assertJsonStructure([
+                    'unit',
+                    'date',
+                    'is_today',
+                    'count',
+                    'history',
+                ]);
+        }
+    }
 }

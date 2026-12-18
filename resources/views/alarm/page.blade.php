@@ -427,6 +427,103 @@
             color: #475569;
         }
 
+        .badge-status-arsip {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #334155;
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            padding: 2px 8px;
+            border-radius: 4px;
+        }
+
+        .history-header-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .history-title-group {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .history-controls {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .history-control-label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--secondary);
+        }
+
+        .history-date-input,
+        .history-search-input {
+            background: #ffffff;
+            color: var(--text-main);
+            border: 1px solid #94a3b8;
+            border-radius: 6px;
+            padding: 7px 10px;
+            min-height: 36px;
+            font-family: inherit;
+            font-size: 0.82rem;
+        }
+
+        .history-search-input {
+            min-width: 220px;
+        }
+
+        .history-date-input:focus-visible,
+        .history-search-input:focus-visible,
+        .btn-history-today:focus-visible,
+        .btn-history-retry:focus-visible {
+            outline: 2px solid var(--primary-dark);
+            outline-offset: 2px;
+        }
+
+        .btn-history-today,
+        .btn-history-retry {
+            background: #ffffff;
+            color: #0f172a;
+            border: 1px solid #94a3b8;
+            border-radius: 6px;
+            padding: 7px 12px;
+            min-height: 36px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .btn-history-today:hover,
+        .btn-history-retry:hover {
+            background: #f1f5f9;
+            border-color: #475569;
+        }
+
+        @media (max-width: 640px) {
+            .history-date-input,
+            .history-search-input,
+            .btn-history-today,
+            .btn-history-retry {
+                min-height: 44px;
+            }
+
+            .history-search-input {
+                width: 100%;
+                min-width: 0;
+            }
+        }
+
         .alarm-code {
             font-size: 1.15rem;
             font-weight: 800;
@@ -636,11 +733,41 @@
 
         <!-- Recent History Section -->
         <section style="margin-top: 10px;">
-            <div class="section-title">
-                <h3 style="font-size: 0.95rem; color: var(--secondary);">
-                    Riwayat Permintaan Selesai Hari Ini
-                </h3>
-                <span style="font-size: 0.78rem; color: var(--text-muted);">Maksimal 50 data terakhir</span>
+            <div class="history-header-bar">
+                <div class="history-title-group">
+                    <h3 id="history-section-heading" style="font-size: 0.98rem; color: var(--secondary);">
+                        {{ $selectedDate === $todayDate ? 'Riwayat Permintaan Hari Ini' : 'Riwayat Permintaan Tanggal ' . \Carbon\Carbon::parse($selectedDate)->format('d/m/Y') }}
+                    </h3>
+                    <span id="history-count-label" style="font-size: 0.78rem; color: var(--text-muted);">
+                        Menampilkan {{ count($todayLogs) }} data (maksimal 300 per tanggal)
+                    </span>
+                </div>
+
+                <div class="history-controls">
+                    <label for="history-date-input" class="history-control-label">Tanggal:</label>
+                    <input
+                        type="date"
+                        id="history-date-input"
+                        class="history-date-input"
+                        value="{{ $selectedDate }}"
+                        max="{{ $todayDate }}"
+                    >
+                    <button
+                        type="button"
+                        id="btn-history-today"
+                        class="btn-history-today"
+                        style="{{ $selectedDate === $todayDate ? 'display: none;' : '' }}"
+                    >
+                        Hari Ini
+                    </button>
+                    <input
+                        type="search"
+                        id="history-search-input"
+                        class="history-search-input"
+                        placeholder="Cari pasien, No. Rawat, kode..."
+                        aria-label="Cari riwayat permintaan"
+                    >
+                </div>
             </div>
 
             <div class="history-card">
@@ -663,39 +790,44 @@
                     <tbody id="history-tbody">
                         @forelse($todayLogs as $index => $log)
                             @php
-                                $logRawatClass = match($log->jenis_rawat ?? '-') {
+                                $logRawatClass = match($log['jenis_rawat'] ?? '-') {
                                     'Ralan' => 'badge-rawat-ralan',
                                     'Ranap' => 'badge-rawat-ranap',
                                     default => 'badge-rawat-default',
                                 };
+                                $rowDomId = ! empty($log['id']) ? 'history-row-' . $log['id'] : 'history-row-kode-' . $index;
                             @endphp
-                            <tr id="history-row-{{ $log->id }}">
+                            <tr id="{{ $rowDomId }}">
                                 <td>{{ $index + 1 }}</td>
-                                <td style="font-family: monospace; font-weight: 600;">{{ $log->kode_permintaan }}</td>
-                                <td>{{ $log->no_rawat }}</td>
-                                <td style="font-weight: 600;">{{ $log->nama_pasien ?? '-' }}</td>
-                                <td><span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log->jenis_rawat ?? '-' }}</span></td>
-                                <td>{{ $log->waktu_terdeteksi?->format('H:i:s') ?? '-' }}</td>
-                                <td>{{ $log->waktu_ack?->format('H:i:s') ?? '-' }}</td>
+                                <td style="font-family: monospace; font-weight: 600;">{{ $log['kode_permintaan'] }}</td>
+                                <td>{{ $log['no_rawat'] }}</td>
+                                <td style="font-weight: 600;">{{ $log['nama_pasien'] ?? '-' }}</td>
+                                <td><span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log['jenis_rawat'] ?? '-' }}</span></td>
+                                <td>{{ $log['waktu_masuk'] ?? '-' }}</td>
+                                <td>{{ $log['waktu_selesai'] ?? '-' }}</td>
                                 <td>
-                                    @if($log->waktu_ack)
+                                    @if(($log['status'] ?? '') === 'selesai')
                                         <span class="badge-ack-done">✓ Selesai</span>
-                                    @else
+                                    @elseif(($log['status'] ?? '') === 'menunggu')
                                         <span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>
+                                    @else
+                                        <span class="badge-status-arsip">Arsip</span>
                                     @endif
                                 </td>
                                 @if($unit === 'apotek')
                                     <td>
                                         <div class="action-btn-group">
-                                            <button type="button" class="btn-print-resep" data-kode="{{ $log->kode_permintaan }}" onclick="printResep(this.dataset.kode)">Cetak</button>
-                                            <button type="button" class="btn-pdf-resep" data-kode="{{ $log->kode_permintaan }}" onclick="downloadResepPdf(this.dataset.kode)">PDF</button>
+                                            <button type="button" class="btn-print-resep" data-kode="{{ $log['kode_permintaan'] }}" onclick="printResep(this.dataset.kode)">Cetak</button>
+                                            <button type="button" class="btn-pdf-resep" data-kode="{{ $log['kode_permintaan'] }}" onclick="downloadResepPdf(this.dataset.kode)">PDF</button>
                                         </div>
                                     </td>
                                 @endif
                             </tr>
                         @empty
                             <tr id="history-empty-row">
-                                <td colspan="{{ $unit === 'apotek' ? 9 : 8 }}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                                <td colspan="{{ $unit === 'apotek' ? 9 : 8 }}" style="text-align: center; color: var(--text-muted); padding: 24px;">
+                                    Tidak ada permintaan tercatat pada tanggal {{ \Carbon\Carbon::parse($selectedDate)->format('d/m/Y') }}.
+                                </td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -716,8 +848,13 @@
         const UNIT = @json($unit);
         const POLL_INTERVAL = {{ $pollInterval }};
         const POLL_URL = @json(url("/api/alarm/{$unit}/poll"));
+        const HISTORY_URL = @json(url("/api/alarm/{$unit}/history"));
         const ACK_BASE_URL = @json(url('/api/alarm'));
         const PRINT_RESEP_BASE_URL = @json(url('/apotek/resep'));
+        const TODAY_DATE = @json($todayDate);
+        let selectedHistoryDate = @json($selectedDate);
+        let currentHistoryList = @json($todayLogs->values());
+        let historyFetchSeq = 0;
         const QZ_ENABLED = @json($unit === 'apotek' && ! empty($apotekPrint['qz_enabled']));
         const QZ_PRINT_MODE = @json((string) ($apotekPrint['qz_mode'] ?? 'raw'));
         const QZ_PRINTER_NAME = @json((string) ($apotekPrint['printer_name'] ?? 'XH-80UL'));
@@ -1055,32 +1192,95 @@
             container.innerHTML = html;
         }
 
-        // Render Riwayat Permintaan Selesai Hari Ini
+        function formatDisplayDate(isoDate) {
+            if (!isoDate || typeof isoDate !== 'string') return '-';
+            const parts = isoDate.split('-');
+            if (parts.length !== 3) return isoDate;
+            return `${parts[2]}/${parts[1]}/${parts[0]}`;
+        }
+
+        function renderHistoryStatusBadge(log) {
+            const st = log.status || (log.is_ack ? 'selesai' : 'menunggu');
+            if (st === 'selesai') {
+                return '<span class="badge-ack-done">✓ Selesai</span>';
+            }
+            if (st === 'menunggu') {
+                return '<span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>';
+            }
+            return '<span class="badge-status-arsip">Arsip</span>';
+        }
+
+        function updateHistoryHeaderMeta(filteredCount, totalCount) {
+            const heading = document.getElementById('history-section-heading');
+            const countLabel = document.getElementById('history-count-label');
+            const btnToday = document.getElementById('btn-history-today');
+
+            if (heading) {
+                heading.textContent = selectedHistoryDate === TODAY_DATE
+                    ? 'Riwayat Permintaan Hari Ini'
+                    : `Riwayat Permintaan Tanggal ${formatDisplayDate(selectedHistoryDate)}`;
+            }
+
+            if (btnToday) {
+                btnToday.style.display = selectedHistoryDate === TODAY_DATE ? 'none' : 'inline-flex';
+            }
+
+            if (countLabel) {
+                if (filteredCount !== totalCount) {
+                    countLabel.textContent = `Menampilkan ${filteredCount} dari ${totalCount} data`;
+                } else {
+                    countLabel.textContent = `Menampilkan ${totalCount} data (maksimal 300 per tanggal)`;
+                }
+            }
+        }
+
+        // Render Riwayat Permintaan berdasarkan tanggal & filter pencarian
         function renderHistory(historyList) {
             const tbody = document.getElementById('history-tbody');
             if (!tbody || !Array.isArray(historyList)) return;
 
-            if (historyList.length === 0) {
+            const searchInput = document.getElementById('history-search-input');
+            const keyword = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+            const filtered = keyword === ''
+                ? historyList
+                : historyList.filter((item) => {
+                    const haystack = [
+                        item.kode_permintaan,
+                        item.no_rawat,
+                        item.nama_pasien,
+                        item.jenis_rawat
+                    ].join(' ').toLowerCase();
+                    return haystack.includes(keyword);
+                });
+
+            updateHistoryHeaderMeta(filtered.length, historyList.length);
+            const colSpan = UNIT === 'apotek' ? 9 : 8;
+
+            if (filtered.length === 0) {
+                const emptyMsg = historyList.length === 0
+                    ? `Tidak ada permintaan tercatat pada tanggal ${formatDisplayDate(selectedHistoryDate)}.`
+                    : `Tidak ada hasil yang cocok dengan pencarian "${escapeHtml(searchInput.value.trim())}" pada tanggal ${formatDisplayDate(selectedHistoryDate)}.`;
+
                 tbody.innerHTML = `
                     <tr id="history-empty-row">
-                        <td colspan="${UNIT === 'apotek' ? 9 : 8}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                        <td colspan="${colSpan}" style="text-align: center; color: var(--text-muted); padding: 24px;">${emptyMsg}</td>
                     </tr>
                 `;
                 return;
             }
 
             let html = '';
-            historyList.forEach((log, index) => {
-                const statusBadge = log.is_ack
-                    ? '<span class="badge-ack-done">✓ Selesai</span>'
-                    : '<span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>';
+            filtered.forEach((log, index) => {
+                const statusBadge = renderHistoryStatusBadge(log);
+                const rowDomId = log.id ? `history-row-${log.id}` : `history-row-kode-${index}`;
 
                 const actionCell = UNIT === 'apotek'
                     ? `<td><div class="action-btn-group"><button type="button" class="btn-print-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="printResep(this.dataset.kode)">Cetak</button><button type="button" class="btn-pdf-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="downloadResepPdf(this.dataset.kode)">PDF</button></div></td>`
                     : '';
 
                 html += `
-                    <tr id="history-row-${log.id}">
+                    <tr id="${rowDomId}">
                         <td>${index + 1}</td>
                         <td style="font-family: monospace; font-weight: 600;">${escapeHtml(log.kode_permintaan)}</td>
                         <td>${escapeHtml(log.no_rawat)}</td>
@@ -1096,6 +1296,85 @@
 
             tbody.innerHTML = html;
         }
+
+        async function loadHistoryForDate(targetDate) {
+            if (!targetDate) return;
+            const tbody = document.getElementById('history-tbody');
+            const dateInput = document.getElementById('history-date-input');
+            const colSpan = UNIT === 'apotek' ? 9 : 8;
+
+            selectedHistoryDate = targetDate;
+            if (dateInput && dateInput.value !== targetDate) {
+                dateInput.value = targetDate;
+            }
+
+            // Sinkronkan query ?date= di URL browser tanpa reload halaman
+            try {
+                const nextUrl = new URL(window.location.href);
+                if (targetDate === TODAY_DATE) {
+                    nextUrl.searchParams.delete('date');
+                } else {
+                    nextUrl.searchParams.set('date', targetDate);
+                }
+                window.history.replaceState({}, '', nextUrl.toString());
+            } catch (e) {
+                // Abaikan jika browser tidak mendukung URL API
+            }
+
+            const seq = ++historyFetchSeq;
+            if (tbody) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="${colSpan}" style="text-align: center; color: var(--text-muted); padding: 24px;">
+                            Memuat data tanggal ${formatDisplayDate(targetDate)}...
+                        </td>
+                    </tr>
+                `;
+            }
+
+            try {
+                const res = await fetch(`${HISTORY_URL}?date=${encodeURIComponent(targetDate)}`, {
+                    headers: { 'Accept': 'application/json' }
+                });
+
+                if (seq !== historyFetchSeq) return;
+
+                if (!res.ok) {
+                    throw new Error('HTTP ' + res.status);
+                }
+
+                const data = await res.json();
+                currentHistoryList = Array.isArray(data.history) ? data.history : [];
+                renderHistory(currentHistoryList);
+            } catch (err) {
+                if (seq !== historyFetchSeq) return;
+                console.error('Gagal memuat riwayat tanggal:', err);
+                if (tbody) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="${colSpan}" style="text-align: center; color: var(--danger); padding: 24px;">
+                                Gagal memuat data tanggal ${formatDisplayDate(targetDate)}.
+                                <button type="button" class="btn-history-retry" style="margin-left: 8px;" onclick="loadHistoryForDate('${escapeHtml(targetDate)}')">Muat Ulang</button>
+                            </td>
+                        </tr>
+                    `;
+                }
+            }
+        }
+
+        // Event listener filter tanggal & pencarian riwayat
+        document.getElementById('history-date-input').addEventListener('change', (e) => {
+            const picked = e.target.value || TODAY_DATE;
+            loadHistoryForDate(picked);
+        });
+
+        document.getElementById('btn-history-today').addEventListener('click', () => {
+            loadHistoryForDate(TODAY_DATE);
+        });
+
+        document.getElementById('history-search-input').addEventListener('input', () => {
+            renderHistory(currentHistoryList);
+        });
 
         // Polling loop
         async function fetchPoll() {
@@ -1153,9 +1432,10 @@
                 // Update UI in main window
                 renderMainActiveList();
 
-                // Auto-refresh riwayat permintaan hari ini
-                if (data.history) {
-                    renderHistory(data.history);
+                // Auto-refresh riwayat hanya jika sedang melihat tanggal hari ini
+                if (data.history && selectedHistoryDate === TODAY_DATE) {
+                    currentHistoryList = data.history;
+                    renderHistory(currentHistoryList);
                 }
 
                 document.getElementById('last-poll-time').textContent =
@@ -1878,12 +2158,20 @@
                 stopTitleBlink();
             }
 
-            // Update row in history table if present
+            // Update row in history table & state list if present
+            const nowStr = new Date().toLocaleTimeString('id-ID', { hour12: false });
+            currentHistoryList = currentHistoryList.map((item) => {
+                if (item.id === id) {
+                    return { ...item, is_ack: true, status: 'selesai', waktu_selesai: nowStr };
+                }
+                return item;
+            });
+
             const historyRow = document.getElementById(`history-row-${id}`);
             if (historyRow) {
                 const cells = historyRow.getElementsByTagName('td');
                 if (cells.length >= 8) {
-                    cells[6].textContent = new Date().toLocaleTimeString('id-ID', { hour12: false });
+                    cells[6].textContent = nowStr;
                     cells[7].innerHTML = '<span class="badge-ack-done">✓ Selesai</span>';
                 }
             }
