@@ -121,7 +121,7 @@ class ResepPrintController extends Controller
     private function formatJumlah(float $jml): string
     {
         if (abs($jml - round($jml)) < 0.00001) {
-            return number_format($jml, 1, '.', '');
+            return (string) (int) round($jml);
         }
 
         return rtrim(rtrim(number_format($jml, 2, '.', ''), '0'), '.');

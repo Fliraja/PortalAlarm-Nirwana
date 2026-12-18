@@ -288,6 +288,11 @@
 
             <table class="items-table" aria-label="Daftar Obat">
                 <tbody>
+                    @if($items->isNotEmpty())
+                        <tr>
+                            <td colspan="3" class="col-no" style="font-weight: 700; padding-bottom: 2px;">R/</td>
+                        </tr>
+                    @endif
                     @forelse($items as $item)
                         <tr>
                             <td class="col-no">{{ $item['no'] }}</td>

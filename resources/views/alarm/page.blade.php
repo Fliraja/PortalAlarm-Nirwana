@@ -1308,6 +1308,11 @@
                     const nameX = padX + noColW;
                     const nameMaxW = contentWidth - noColW - qtyColReserve;
 
+                    targetCtx.font = `700 20px ${fontFamily}`;
+                    targetCtx.textAlign = 'left';
+                    targetCtx.fillText('R/', padX, y);
+                    y += 26;
+
                     items.forEach((item) => {
                         const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
 
@@ -1578,6 +1583,7 @@
                 line('(Belum ada item obat tercatat. Cek di Khanza.)');
                 push([0x1B, 0x61, 0x00]);
             } else {
+                line('R/');
                 items.forEach((item) => {
                     const noPrefix = String(item.no).padEnd(3, ' ');
                     const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
