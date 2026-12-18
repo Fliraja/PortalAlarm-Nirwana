@@ -77,4 +77,35 @@ class ResepPrintTest extends TestCase
             ->assertDontSee('<iframe id="resep-print-frame"', false)
             ->assertDontSee('<th>Aksi</th>', false);
     }
+
+    public function test_pdf_nonexistent_resep_returns_404(): void
+    {
+        $this->get('/apotek/resep/TIDAK_ADA_RESEP_99999/pdf')
+            ->assertStatus(404);
+    }
+
+    public function test_pdf_existing_resep_returns_valid_pdf_download(): void
+    {
+        $noResep = DB::connection('khanza')
+            ->table('resep_obat as ro')
+            ->join('reg_periksa as rp', 'rp.no_rawat', '=', 'ro.no_rawat')
+            ->join('pasien as p', 'p.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->orderByDesc('ro.tgl_peresepan')
+            ->value('ro.no_resep');
+
+        if (! $noResep) {
+            $this->markTestSkipped('Tidak ada sampel resep_obat di database khanza.');
+        }
+
+        $response = $this->get('/apotek/resep/' . rawurlencode($noResep) . '/pdf');
+        $response->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $this->assertStringContainsString('attachment; filename="Resep_', (string) $response->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF-', (string) $response->getContent());
+
+        $inlineResponse = $this->get('/apotek/resep/' . rawurlencode($noResep) . '/pdf?inline=1');
+        $inlineResponse->assertStatus(200);
+        $this->assertStringContainsString('inline; filename="Resep_', (string) $inlineResponse->headers->get('Content-Disposition'));
+    }
 }
