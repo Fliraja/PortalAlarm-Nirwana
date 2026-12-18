@@ -132,8 +132,8 @@
             flex-grow: 1;
         }
 
-        /* Banner Unsupported Browser */
-        .pip-unsupported-banner {
+        /* Banner Notification Status */
+        .notif-banner {
             display: none;
             background-color: #fff1f2;
             border: 1px solid #fecdd3;
@@ -226,10 +226,36 @@
             background-color: var(--primary-dark);
         }
 
-        .btn-pip-active {
-            background-color: var(--danger) !important;
-            color: #ffffff !important;
+        .btn-print-resep {
+            background-color: #ffffff;
+            color: #0f172a;
+            border: 1px solid #94a3b8;
+            border-radius: 6px;
+            padding: 6px 12px;
+            min-height: 34px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
         }
+
+        .btn-print-resep:hover {
+            background-color: #f1f5f9;
+            border-color: #475569;
+        }
+
+        .btn-print-resep:focus-visible {
+            outline: 2px solid var(--primary-dark);
+            outline-offset: 2px;
+        }
+
+        @media (max-width: 640px) {
+            .btn-print-resep {
+                min-height: 44px;
+                padding: 8px 14px;
+            }
+        }
+
 
         /* Active Alarms Section */
         .section-title {
@@ -380,7 +406,7 @@
             background: #ffffff;
             border: 1px solid var(--border-color);
             border-radius: 12px;
-            overflow: hidden;
+            overflow-x: auto;
             box-shadow: 0 1px 3px rgba(0,0,0,0.02);
             margin-top: 10px;
         }
@@ -422,122 +448,6 @@
             border-radius: 4px;
         }
 
-        /* ================= PIP FLOATING WINDOW STYLES ================= */
-        .pip-window-body {
-            background-color: #0f172a;
-            color: #ffffff;
-            padding: 12px;
-            margin: 0;
-            height: 100vh;
-            overflow-y: auto;
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-
-        .pip-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            border-bottom: 1px solid #334155;
-            padding-bottom: 8px;
-            position: sticky;
-            top: 0;
-            background-color: #0f172a;
-            z-index: 10;
-        }
-
-        .pip-header-title {
-            font-size: 0.95rem;
-            font-weight: 700;
-            color: #f8fafc;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .pip-pulse {
-            width: 10px;
-            height: 10px;
-            border-radius: 50%;
-            background-color: #22c55e;
-        }
-
-        .pip-pulse.active {
-            background-color: #ef4444;
-            box-shadow: 0 0 10px #ef4444;
-            animation: pip-pulse 1s infinite;
-        }
-
-        @keyframes pip-pulse {
-            0% { transform: scale(0.9); opacity: 0.8; }
-            50% { transform: scale(1.3); opacity: 1; }
-            100% { transform: scale(0.9); opacity: 0.8; }
-        }
-
-        .pip-item {
-            background: #1e293b;
-            border: 1px solid #dc2626;
-            border-radius: 8px;
-            padding: 10px 12px;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.4);
-            animation: slide-in 0.2s ease-out;
-        }
-
-        .pip-item-head {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .pip-code {
-            font-family: monospace;
-            font-size: 1.05rem;
-            font-weight: 700;
-            color: #f87171;
-        }
-
-        .pip-time {
-            font-size: 0.72rem;
-            color: #94a3b8;
-        }
-
-        .pip-desc {
-            font-size: 0.8rem;
-            color: #cbd5e1;
-            word-break: break-word;
-        }
-
-        .pip-btn-ack {
-            background-color: #16a34a;
-            color: #ffffff;
-            border: none;
-            border-radius: 6px;
-            padding: 7px 12px;
-            font-size: 0.8rem;
-            font-weight: 700;
-            cursor: pointer;
-            margin-top: 4px;
-            text-align: center;
-            transition: background 0.15s ease;
-        }
-
-        .pip-btn-ack:hover {
-            background-color: #15803d;
-        }
-
-        .pip-empty {
-            text-align: center;
-            padding: 24px 10px;
-            color: #64748b;
-            font-size: 0.85rem;
-            margin-top: auto;
-            margin-bottom: auto;
-        }
     </style>
 </head>
 <body>
@@ -558,24 +468,24 @@
     </header>
 
     <main class="main-container">
-        <!-- Guard banner for unsupported browsers -->
-        <div id="pip-unsupported" class="pip-unsupported-banner">
+        <!-- Notification permission info banner -->
+        <div id="notif-banner" class="notif-banner">
             <span>⚠️</span>
-            <span>Browser ini tidak mendukung <strong>Document Picture-in-Picture API</strong>. Untuk mode Always-on-Top mengapung di atas aplikasi Khanza, mohon gunakan <strong>Google Chrome</strong> versi 116 ke atas.</span>
+            <span id="notif-banner-text">Aktifkan notifikasi desktop agar permintaan baru tetap muncul saat Anda membuka Khanza.</span>
         </div>
 
         <!-- Toolbar card -->
         <div class="toolbar-card">
             <div class="toolbar-info">
-                <h2>Mode Alarm & Always-On-Top</h2>
-                <p>Klik tombol untuk membuka window kecil selalu-di-atas (Picture-in-Picture) agar alarm tetap terpantau saat membuka SIMRS.</p>
+                <h2>Monitoring & Notifikasi Desktop</h2>
+                <p>Notifikasi Windows akan muncul di pojok kanan bawah saat ada permintaan baru. Klik notifikasi untuk langsung fokus ke portal alarm.</p>
             </div>
             <div class="toolbar-buttons">
                 <button id="btn-test-sound" type="button" class="btn btn-outline" title="Tes audio lonceng notifikasi">
                     🔊 Tes Suara
                 </button>
-                <button id="btn-toggle-pip" type="button" class="btn btn-primary">
-                    🪟 Aktifkan Mode Alarm (PiP)
+                <button id="btn-toggle-notif" type="button" class="btn btn-primary" title="Pengaturan notifikasi desktop">
+                    🔔 Cek Izin Notifikasi
                 </button>
             </div>
         </div>
@@ -592,7 +502,7 @@
 
             <div id="alarm-list-container" class="alarm-list">
                 @forelse($activeAlarms as $alarm)
-                    <div class="alarm-card" id="alarm-card-{{ $alarm->id }}" data-alarm-id="{{ $alarm->id }}">
+                    <div class="alarm-card" id="alarm-card-{{ $alarm->id }}" data-alarm-id="{{ $alarm->id }}" data-kode-permintaan="{{ $alarm->kode_permintaan }}">
                         <div class="alarm-card-body">
                             <div class="alarm-card-header">
                                 <span class="alarm-code">{{ $alarm->kode_permintaan }}</span>
@@ -637,6 +547,9 @@
                             <th>Waktu Masuk</th>
                             <th>Waktu Selesai</th>
                             <th>Status</th>
+                            @if($unit === 'apotek')
+                                <th>Aksi</th>
+                            @endif
                         </tr>
                     </thead>
                     <tbody id="history-tbody">
@@ -654,10 +567,15 @@
                                         <span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>
                                     @endif
                                 </td>
+                                @if($unit === 'apotek')
+                                    <td>
+                                        <button type="button" class="btn-print-resep" data-kode="{{ $log->kode_permintaan }}" onclick="printResep(this.dataset.kode)">Cetak</button>
+                                    </td>
+                                @endif
                             </tr>
                         @empty
                             <tr id="history-empty-row">
-                                <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                                <td colspan="{{ $unit === 'apotek' ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -667,19 +585,29 @@
     </main>
 
     <!-- Hidden audio element as fallback -->
-    <audio id="alarm-audio" src="{{ asset('sounds/alarm.wav') }}" preload="auto"></audio>
+    <audio id="alarm-audio" src="{{ asset('sounds/alarm.mp3') }}" preload="auto"></audio>
+
+    @if($unit === 'apotek')
+        <iframe id="resep-print-frame" title="Frame Cetak Resep" style="position:fixed;width:0;height:0;border:0;right:0;bottom:0;" aria-hidden="true"></iframe>
+    @endif
 
     <script>
         const UNIT = @json($unit);
         const POLL_INTERVAL = {{ $pollInterval }};
-        const POLL_URL = `/api/alarm/${UNIT}/poll`;
+        const POLL_URL = @json(url("/api/alarm/{$unit}/poll"));
+        const ACK_BASE_URL = @json(url('/api/alarm'));
+        const PRINT_RESEP_BASE_URL = @json(url('/apotek/resep'));
 
         // State tracking
         let seenAlarmIds = new Set();
         let activeAlarmsMap = new Map();
-        let pipWindow = null;
         let pollingTimer = null;
         let audioContext = null;
+
+        // Title Blink & Sound Alert State
+        const DEFAULT_DOCUMENT_TITLE = document.title;
+        let titleBlinkInterval = null;
+        let titleBlinkState = false;
 
         // Populate initial server-rendered active alarms
         @foreach($activeAlarms as $alarm)
@@ -702,18 +630,171 @@
         setInterval(updateClock, 1000);
         updateClock();
 
-        // Check Picture-in-Picture Browser Support
-        const isPipSupported = 'documentPictureInPicture' in window;
-        if (!isPipSupported) {
-            document.getElementById('pip-unsupported').style.display = 'flex';
-            const btnPip = document.getElementById('btn-toggle-pip');
-            btnPip.disabled = true;
-            btnPip.style.opacity = '0.6';
-            btnPip.title = 'Browser tidak mendukung Picture-in-Picture';
+        // Desktop Notification Support Helpers
+        function updateNotifButtonState() {
+            const btn = document.getElementById('btn-toggle-notif');
+            const banner = document.getElementById('notif-banner');
+            const bannerText = document.getElementById('notif-banner-text');
+            if (!btn) return;
+
+            if (!('Notification' in window)) {
+                btn.disabled = true;
+                btn.className = 'btn btn-outline';
+                btn.textContent = '⚠️ Notifikasi Tidak Didukung';
+                if (banner && bannerText) {
+                    bannerText.textContent = 'Browser ini tidak mendukung Web Notifications API.';
+                    banner.style.display = 'flex';
+                }
+                return;
+            }
+
+            if (Notification.permission === 'granted') {
+                btn.disabled = false;
+                btn.className = 'btn btn-outline';
+                btn.style.color = 'var(--primary-dark)';
+                btn.style.borderColor = 'var(--primary)';
+                btn.style.backgroundColor = 'var(--primary-soft)';
+                btn.innerHTML = '🔔 Notifikasi Desktop: Aktif';
+                if (banner) banner.style.display = 'none';
+            } else if (Notification.permission === 'denied') {
+                btn.disabled = false;
+                btn.className = 'btn btn-outline';
+                btn.style.color = 'var(--danger)';
+                btn.style.borderColor = 'var(--danger)';
+                btn.style.backgroundColor = 'var(--danger-soft)';
+                btn.innerHTML = '🔕 Notifikasi Diblokir';
+                if (banner && bannerText) {
+                    bannerText.innerHTML = 'Notifikasi desktop diblokir di browser. Mohon izinkan notifikasi melalui ikon setelan di sebelah URL.';
+                    banner.style.display = 'flex';
+                }
+            } else {
+                btn.disabled = false;
+                btn.className = 'btn btn-primary';
+                btn.style.color = '';
+                btn.style.borderColor = '';
+                btn.style.backgroundColor = '';
+                btn.innerHTML = '🔔 Aktifkan Notifikasi Desktop';
+                if (banner && bannerText) {
+                    bannerText.textContent = 'Aktifkan notifikasi desktop agar permintaan baru tetap muncul saat Anda membuka Khanza.';
+                    banner.style.display = 'flex';
+                }
+            }
         }
 
-        // Web Audio API Chime Synth
+        async function requestNotificationPermission() {
+            if (!('Notification' in window)) {
+                alert('Browser ini tidak mendukung Web Notifications API.');
+                return;
+            }
+
+            if (Notification.permission === 'denied') {
+                alert('Izin notifikasi diblokir di browser. Silakan klik ikon di sebelah kiri URL browser untuk mengizinkan notifikasi.');
+                return;
+            }
+
+            try {
+                if (!audioContext) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    audioContext = new AudioCtx();
+                }
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
+
+                const permission = await Notification.requestPermission();
+                updateNotifButtonState();
+
+                if (permission === 'granted') {
+                    const testNotif = new Notification('Portal Alarm RS Nirwana', {
+                        body: `Notifikasi desktop untuk Unit ${UNIT.toUpperCase()} telah berhasil diaktifkan.`,
+                        icon: '{{ asset("favicon.ico") }}'
+                    });
+                    testNotif.onclick = () => {
+                        window.focus();
+                        testNotif.close();
+                    };
+                }
+            } catch (err) {
+                console.error('Gagal meminta izin notifikasi:', err);
+            }
+        }
+
+        // Title Blinking Helpers
+        function startTitleBlink() {
+            if (titleBlinkInterval) return;
+            titleBlinkInterval = setInterval(() => {
+                const count = activeAlarmsMap.size;
+                if (count > 0 && document.hidden) {
+                    titleBlinkState = !titleBlinkState;
+                    document.title = titleBlinkState
+                        ? `🚨 (${count}) PERMINTAAN MASUK!`
+                        : DEFAULT_DOCUMENT_TITLE;
+                } else if (!document.hidden) {
+                    stopTitleBlink();
+                }
+            }, 800);
+        }
+
+        function stopTitleBlink() {
+            if (titleBlinkInterval) {
+                clearInterval(titleBlinkInterval);
+                titleBlinkInterval = null;
+            }
+            document.title = DEFAULT_DOCUMENT_TITLE;
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                stopTitleBlink();
+            } else if (activeAlarmsMap.size > 0) {
+                startTitleBlink();
+            }
+        });
+
+        // Play Alarm Audio
         function playChimeSound() {
+            const audio = document.getElementById('alarm-audio');
+            if (audio) {
+                audio.currentTime = 0;
+                audio.play().catch((err) => {
+                    console.warn('Audio tag play gagal, coba synth fallback:', err);
+                    playSynthChime();
+                });
+            } else {
+                playSynthChime();
+            }
+        }
+
+        // Repeating Alarm Sound Loop (setiap 5 detik)
+        let alarmSoundLoopTimer = null;
+        const ALARM_SOUND_INTERVAL = 5000;
+
+        function startAlarmSoundLoop() {
+            if (alarmSoundLoopTimer) return;
+            playChimeSound();
+            alarmSoundLoopTimer = setInterval(() => {
+                if (activeAlarmsMap.size > 0) {
+                    playChimeSound();
+                } else {
+                    stopAlarmSoundLoop();
+                }
+            }, ALARM_SOUND_INTERVAL);
+        }
+
+        function stopAlarmSoundLoop() {
+            if (alarmSoundLoopTimer) {
+                clearInterval(alarmSoundLoopTimer);
+                alarmSoundLoopTimer = null;
+            }
+            const audio = document.getElementById('alarm-audio');
+            if (audio) {
+                audio.pause();
+                audio.currentTime = 0;
+            }
+        }
+
+        // Web Audio API Chime Synth Fallback
+        function playSynthChime() {
             try {
                 if (!audioContext) {
                     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -726,7 +807,6 @@
 
                 const now = audioContext.currentTime;
 
-                // Tone 1: D5 (587.33 Hz)
                 const osc1 = audioContext.createOscillator();
                 const gain1 = audioContext.createGain();
                 osc1.type = 'sine';
@@ -738,7 +818,6 @@
                 osc1.start(now);
                 osc1.stop(now + 0.35);
 
-                // Tone 2: A5 (880.00 Hz)
                 const osc2 = audioContext.createOscillator();
                 const gain2 = audioContext.createGain();
                 osc2.type = 'sine';
@@ -750,12 +829,7 @@
                 osc2.start(now + 0.22);
                 osc2.stop(now + 0.75);
             } catch (e) {
-                // Fallback to <audio> tag if Web Audio API fails
-                const audio = document.getElementById('alarm-audio');
-                if (audio) {
-                    audio.currentTime = 0;
-                    audio.play().catch(() => {});
-                }
+                console.error('Synth fallback gagal:', e);
             }
         }
 
@@ -764,103 +838,32 @@
             playChimeSound();
         });
 
-        // Toggle Picture-in-Picture
-        document.getElementById('btn-toggle-pip').addEventListener('click', async () => {
-            if (!isPipSupported) return;
-
-            if (pipWindow) {
-                pipWindow.close();
+        // Desktop Notification Trigger Helper
+        function triggerDesktopNotification(item) {
+            if (!('Notification' in window) || Notification.permission !== 'granted') {
                 return;
             }
 
             try {
-                // Initialize audio context on user gesture
-                if (!audioContext) {
-                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                    audioContext = new AudioCtx();
-                }
-                if (audioContext.state === 'suspended') {
-                    await audioContext.resume();
-                }
-
-                pipWindow = await window.documentPictureInPicture.requestWindow({
-                    width: 380,
-                    height: 520,
+                const notif = new Notification(`🚨 Permintaan Baru [${item.kode_permintaan}]`, {
+                    body: `No. Rawat: ${item.no_rawat}\nUnit: ${UNIT.toUpperCase()}\nKlik untuk membuka portal alarm.`,
+                    icon: '{{ asset("favicon.ico") }}',
+                    tag: 'alarm-' + item.id,
+                    requireInteraction: true
                 });
 
-                // Copy styles to PiP window
-                const styles = document.getElementById('app-styles');
-                if (styles) {
-                    const styleTag = pipWindow.document.createElement('style');
-                    styleTag.textContent = styles.textContent;
-                    pipWindow.document.head.appendChild(styleTag);
-                }
-
-                // Setup PiP container
-                pipWindow.document.body.className = 'pip-window-body';
-                renderPipWindow();
-
-                // Button state in main window
-                const btnPip = document.getElementById('btn-toggle-pip');
-                btnPip.classList.add('btn-pip-active');
-                btnPip.innerHTML = '✕ Tutup Mode Always-On-Top';
-
-                // Listen for close event
-                pipWindow.addEventListener('pagehide', () => {
-                    pipWindow = null;
-                    btnPip.classList.remove('btn-pip-active');
-                    btnPip.innerHTML = '🪟 Aktifkan Mode Alarm (PiP)';
-                });
+                notif.onclick = function() {
+                    window.focus();
+                    this.close();
+                };
             } catch (err) {
-                console.error('Gagal membuka Picture-in-Picture:', err);
+                console.error('Gagal memicu desktop notification:', err);
             }
-        });
-
-        // Render PiP Window contents
-        function renderPipWindow() {
-            if (!pipWindow || !pipWindow.document.body) return;
-
-            const activeList = Array.from(activeAlarmsMap.values());
-            const hasActive = activeList.length > 0;
-
-            let html = `
-                <div class="pip-header">
-                    <div class="pip-header-title">
-                        <span class="pip-pulse ${hasActive ? 'active' : ''}"></span>
-                        <span>ALARM ${UNIT.toUpperCase()} (${activeList.length})</span>
-                    </div>
-                    <button style="background:transparent;border:none;color:#94a3b8;cursor:pointer;font-size:0.75rem;" onclick="window.close()">✕ Tutup</button>
-                </div>
-            `;
-
-            if (!hasActive) {
-                html += `
-                    <div class="pip-empty">
-                        <div style="font-size:1.6rem;margin-bottom:6px;">✨</div>
-                        <div>Tidak ada order aktif.</div>
-                        <div style="font-size:0.75rem;color:#475569;margin-top:4px;">Window ini akan otomatis berbunyi saat ada order baru.</div>
-                    </div>
-                `;
-            } else {
-                activeList.forEach((item) => {
-                    html += `
-                        <div class="pip-item" id="pip-item-${item.id}">
-                            <div class="pip-item-head">
-                                <span class="pip-code">${escapeHtml(item.kode_permintaan)}</span>
-                                <span class="pip-time">${item.jam || 'Hari ini'}</span>
-                            </div>
-                            <div style="font-size:0.78rem;color:#94a3b8;">No. Rawat: <strong style="color:#f8fafc;">${escapeHtml(item.no_rawat)}</strong></div>
-                            ${item.keterangan ? `<div class="pip-desc">${escapeHtml(item.keterangan)}</div>` : ''}
-                            <button class="pip-btn-ack" onclick="window.opener.acknowledgeAlarm(${item.id})">
-                                ✓ Tandai Selesai
-                            </button>
-                        </div>
-                    `;
-                });
-            }
-
-            pipWindow.document.body.innerHTML = html;
         }
+
+        // Bind Notification Button
+        document.getElementById('btn-toggle-notif').addEventListener('click', requestNotificationPermission);
+        updateNotifButtonState();
 
         // Render Main Page Active Alarms List
         function renderMainActiveList() {
@@ -889,7 +892,7 @@
             let html = '';
             activeList.forEach((alarm) => {
                 html += `
-                    <div class="alarm-card" id="alarm-card-${alarm.id}" data-alarm-id="${alarm.id}">
+                    <div class="alarm-card" id="alarm-card-${alarm.id}" data-alarm-id="${alarm.id}" data-kode-permintaan="${escapeHtml(alarm.kode_permintaan)}">
                         <div class="alarm-card-body">
                             <div class="alarm-card-header">
                                 <span class="alarm-code">${escapeHtml(alarm.kode_permintaan)}</span>
@@ -910,6 +913,46 @@
             });
 
             container.innerHTML = html;
+        }
+
+        // Render Riwayat Permintaan Selesai Hari Ini
+        function renderHistory(historyList) {
+            const tbody = document.getElementById('history-tbody');
+            if (!tbody || !Array.isArray(historyList)) return;
+
+            if (historyList.length === 0) {
+                tbody.innerHTML = `
+                    <tr id="history-empty-row">
+                        <td colspan="${UNIT === 'apotek' ? 7 : 6}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                    </tr>
+                `;
+                return;
+            }
+
+            let html = '';
+            historyList.forEach((log, index) => {
+                const statusBadge = log.is_ack
+                    ? '<span class="badge-ack-done">✓ Selesai</span>'
+                    : '<span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); background: var(--danger-soft); padding: 2px 8px; border-radius: 4px;">Menunggu</span>';
+
+                const actionCell = UNIT === 'apotek'
+                    ? `<td><button type="button" class="btn-print-resep" data-kode="${escapeHtml(log.kode_permintaan)}" onclick="printResep(this.dataset.kode)">Cetak</button></td>`
+                    : '';
+
+                html += `
+                    <tr id="history-row-${log.id}">
+                        <td>${index + 1}</td>
+                        <td style="font-family: monospace; font-weight: 600;">${escapeHtml(log.kode_permintaan)}</td>
+                        <td>${escapeHtml(log.no_rawat)}</td>
+                        <td>${escapeHtml(log.waktu_masuk)}</td>
+                        <td>${escapeHtml(log.waktu_selesai)}</td>
+                        <td>${statusBadge}</td>
+                        ${actionCell}
+                    </tr>
+                `;
+            });
+
+            tbody.innerHTML = html;
         }
 
         // Polling loop
@@ -938,6 +981,7 @@
                     if (!seenAlarmIds.has(item.id)) {
                         seenAlarmIds.add(item.id);
                         hasNewOrder = true;
+                        triggerDesktopNotification(item);
                     }
 
                     activeAlarmsMap.set(item.id, item);
@@ -950,15 +994,26 @@
                     }
                 }
 
-                // If new order detected, trigger chime!
-                if (hasNewOrder) {
-                    playChimeSound();
+                // If new order detected or active alarms present without loop, trigger alarm loop
+                if (hasNewOrder || (activeAlarmsMap.size > 0 && !alarmSoundLoopTimer)) {
+                    startAlarmSoundLoop();
+                    if (document.hidden) {
+                        startTitleBlink();
+                    }
                 }
 
-                // Update UI in main window & PiP
+                // If no active alarms left, stop sound loop and title blink
+                if (activeAlarmsMap.size === 0) {
+                    stopAlarmSoundLoop();
+                    stopTitleBlink();
+                }
+
+                // Update UI in main window
                 renderMainActiveList();
-                if (pipWindow) {
-                    renderPipWindow();
+
+                // Auto-refresh riwayat permintaan hari ini
+                if (data.history) {
+                    renderHistory(data.history);
                 }
 
                 document.getElementById('last-poll-time').textContent =
@@ -969,13 +1024,34 @@
             }
         }
 
+        // Cetak struk resep thermal 80mm via hidden iframe (khusus unit apotek)
+        function printResep(kodePermintaan) {
+            if (UNIT !== 'apotek' || !kodePermintaan) return;
+            const frame = document.getElementById('resep-print-frame');
+            if (!frame) return;
+
+            const encoded = encodeURIComponent(String(kodePermintaan).trim());
+            frame.src = `${PRINT_RESEP_BASE_URL}/${encoded}/print?t=${Date.now()}`;
+        }
+
         // Acknowledge Alarm (Optimistic Update)
         async function acknowledgeAlarm(id) {
+            const alarmItem = activeAlarmsMap.get(id);
+            const cardEl = document.getElementById(`alarm-card-${id}`);
+            const kodePermintaan = alarmItem
+                ? alarmItem.kode_permintaan
+                : (cardEl ? cardEl.dataset.kodePermintaan : null);
+
+            if (UNIT === 'apotek' && kodePermintaan) {
+                printResep(kodePermintaan);
+            }
+
             // Optimistic update: remove immediately from map and UI
             activeAlarmsMap.delete(id);
             renderMainActiveList();
-            if (pipWindow) {
-                renderPipWindow();
+            if (activeAlarmsMap.size === 0) {
+                stopAlarmSoundLoop();
+                stopTitleBlink();
             }
 
             // Update row in history table if present
@@ -989,7 +1065,7 @@
             }
 
             try {
-                const res = await fetch(`/api/alarm/${id}/ack`, {
+                const res = await fetch(`${ACK_BASE_URL}/${id}/ack`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',

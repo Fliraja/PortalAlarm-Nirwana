@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Carbon\Carbon;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+
+class ResepPrintController extends Controller
+{
+    public function show(Request $request, string $noResep): View
+    {
+        $resep = DB::connection('khanza')
+            ->table('resep_obat as ro')
+            ->join('reg_periksa as rp', 'rp.no_rawat', '=', 'ro.no_rawat')
+            ->join('pasien as p', 'p.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->leftJoin('penjab as pj', 'pj.kd_pj', '=', 'rp.kd_pj')
+            ->leftJoin('dokter as d', 'd.kd_dokter', '=', 'ro.kd_dokter')
+            ->where('ro.no_resep', $noResep)
+            ->select([
+                'ro.no_resep',
+                'ro.tgl_peresepan',
+                'ro.jam_peresepan',
+                'p.nm_pasien',
+                'rp.no_rkm_medis',
+                DB::raw("COALESCE(pj.png_jawab, '-') as penanggung"),
+                'ro.kd_dokter',
+                DB::raw("COALESCE(d.nm_dokter, '-') as pemberi_resep"),
+            ])
+            ->first();
+
+        if (! $resep) {
+            abort(404, 'Resep tidak ditemukan');
+        }
+
+        $nonRacikan = DB::connection('khanza')
+            ->table('resep_dokter as rd')
+            ->join('databarang as db', 'db.kode_brng', '=', 'rd.kode_brng')
+            ->where('rd.no_resep', $noResep)
+            ->select([
+                'db.nama_brng',
+                'rd.jml',
+                'db.kode_sat',
+            ])
+            ->get();
+
+        $racikan = DB::connection('khanza')
+            ->table('resep_dokter_racikan_detail as rdrd')
+            ->join('databarang as db', 'db.kode_brng', '=', 'rdrd.kode_brng')
+            ->where('rdrd.no_resep', $noResep)
+            ->orderBy('rdrd.no_racik', 'asc')
+            ->select([
+                'db.nama_brng',
+                'rdrd.jml',
+                'db.kode_sat',
+            ])
+            ->get();
+
+        $items = $nonRacikan->concat($racikan)->values()->map(function ($item, int $index) {
+            return [
+                'no' => $index + 1,
+                'nama_brng' => (string) $item->nama_brng,
+                'jml_formatted' => $this->formatJumlah((float) $item->jml),
+                'kode_sat' => trim((string) ($item->kode_sat ?? '')),
+            ];
+        });
+
+        $kop = $this->getHospitalKop();
+
+        $tanggalResep = (! empty($resep->tgl_peresepan) && $resep->tgl_peresepan !== '0000-00-00')
+            ? $resep->tgl_peresepan
+            : Carbon::today()->toDateString();
+
+        return view('alarm.print-resep', [
+            'kop' => $kop,
+            'resep' => $resep,
+            'items' => $items,
+            'tanggalResep' => $tanggalResep,
+            'autoprint' => $request->query('autoprint') !== '0',
+        ]);
+    }
+
+    private function formatJumlah(float $jml): string
+    {
+        if (abs($jml - round($jml)) < 0.00001) {
+            return number_format($jml, 1, '.', '');
+        }
+
+        return rtrim(rtrim(number_format($jml, 2, '.', ''), '0'), '.');
+    }
+
+    /**
+     * Ambil informasi kop & logo RS dari tabel setting Khanza (di-cache 1 jam).
+     *
+     * @return array<string, string|null>
+     */
+    private function getHospitalKop(): array
+    {
+        $resolver = function (): array {
+            $setting = DB::connection('khanza')
+                ->table('setting')
+                ->select([
+                    'nama_instansi',
+                    'alamat_instansi',
+                    'kabupaten',
+                    'propinsi',
+                    'kontak',
+                    'email',
+                    'logo',
+                ])
+                ->first();
+
+            if (! $setting) {
+                return [
+                    'nama_instansi' => 'RUMAH SAKIT UMUM NIRWANA',
+                    'alamat_lengkap' => '',
+                    'kabupaten' => 'Banjarbaru',
+                    'kontak' => '',
+                    'email' => '',
+                    'logo_data_uri' => null,
+                ];
+            }
+
+            $alamatParts = array_filter([
+                trim((string) ($setting->alamat_instansi ?? '')),
+                trim((string) ($setting->kabupaten ?? '')),
+                trim((string) ($setting->propinsi ?? '')),
+            ], static fn (string $v): bool => $v !== '');
+
+            $logoDataUri = null;
+            if (! empty($setting->logo)) {
+                $mime = 'image/png';
+                if (class_exists(\finfo::class)) {
+                    $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                    $detected = $finfo->buffer($setting->logo);
+                    if (is_string($detected) && str_starts_with($detected, 'image/')) {
+                        $mime = $detected;
+                    }
+                }
+                $logoDataUri = 'data:' . $mime . ';base64,' . base64_encode($setting->logo);
+            }
+
+            return [
+                'nama_instansi' => trim((string) ($setting->nama_instansi ?? '')),
+                'alamat_lengkap' => implode(', ', $alamatParts),
+                'kabupaten' => trim((string) ($setting->kabupaten ?? 'Banjarbaru')),
+                'kontak' => trim((string) ($setting->kontak ?? '')),
+                'email' => trim((string) ($setting->email ?? '')),
+                'logo_data_uri' => $logoDataUri,
+            ];
+        };
+
+        try {
+            return Cache::remember('khanza_setting_kop', 3600, $resolver);
+        } catch (\Throwable) {
+            return $resolver();
+        }
+    }
+}

@@ -27,38 +27,10 @@ class AlarmApiController extends Controller
         $timeColumn = $unitConfig['time_column'] ?? null;
         $infoColumn = $unitConfig['info_column'] ?? null;
 
-        $today = Carbon::today()->toDateString();
+        // 1 & 2. Deteksi anti-join dan catat baris baru ke alarm_log
+        AlarmLog::detectUnrecorded($unit);
+
         $now = Carbon::now();
-
-        // 1. Anti-join: cari permintaan hari ini yang belum tercatat di alarm_log
-        $unrecorded = DB::connection('khanza')
-            ->table($sourceTable . ' as p')
-            ->leftJoin('alarm_log as a', function ($join) use ($unit, $keyColumn) {
-                $join->on('a.kode_permintaan', '=', 'p.' . $keyColumn)
-                    ->where('a.jenis', '=', $unit);
-            })
-            ->whereDate('p.' . $dateColumn, $today)
-            ->whereNull('a.id')
-            ->select('p.' . $keyColumn . ' as kode_permintaan', 'p.no_rawat')
-            ->distinct()
-            ->get();
-
-        // 2. Catat baris baru ke alarm_log
-        if ($unrecorded->isNotEmpty()) {
-            $insertData = [];
-            foreach ($unrecorded as $row) {
-                $insertData[] = [
-                    'jenis' => $unit,
-                    'kode_permintaan' => (string) $row->kode_permintaan,
-                    'no_rawat' => (string) $row->no_rawat,
-                    'waktu_terdeteksi' => $now,
-                    'waktu_ack' => null,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ];
-            }
-            DB::connection('khanza')->table('alarm_log')->insertOrIgnore($insertData);
-        }
 
         // 3. Ambil seluruh alarm aktif (waktu_ack IS NULL) untuk unit ini
         $selectCols = [
@@ -89,10 +61,30 @@ class AlarmApiController extends Controller
             ->select($selectCols)
             ->get();
 
+        $today = Carbon::today()->toDateString();
+        $history = DB::connection('khanza')
+            ->table('alarm_log')
+            ->where('jenis', $unit)
+            ->whereDate('waktu_terdeteksi', $today)
+            ->orderBy('waktu_terdeteksi', 'desc')
+            ->take(50)
+            ->get()
+            ->map(function ($row) {
+                return [
+                    'id' => $row->id,
+                    'kode_permintaan' => (string) $row->kode_permintaan,
+                    'no_rawat' => (string) $row->no_rawat,
+                    'waktu_masuk' => $row->waktu_terdeteksi ? Carbon::parse($row->waktu_terdeteksi)->format('H:i:s') : '-',
+                    'waktu_selesai' => $row->waktu_ack ? Carbon::parse($row->waktu_ack)->format('H:i:s') : '-',
+                    'is_ack' => ! is_null($row->waktu_ack),
+                ];
+            });
+
         return response()->json([
             'unit' => $unit,
             'polled_at' => $now->toIso8601String(),
             'active' => $active,
+            'history' => $history,
         ]);
     }
 
