@@ -21,21 +21,27 @@ class AlarmPageTest extends TestCase
         $response = $this->get('/lab');
         $response->assertStatus(200)
             ->assertSee('Lab')
-            ->assertSee('Monitoring');
+            ->assertSee('Monitoring')
+            ->assertSee('Nama Pasien')
+            ->assertSee('Jenis Rawat');
     }
 
     public function test_radiologi_page_returns_ok(): void
     {
         $response = $this->get('/radiologi');
         $response->assertStatus(200)
-            ->assertSee('Radiologi');
+            ->assertSee('Radiologi')
+            ->assertSee('Nama Pasien')
+            ->assertSee('Jenis Rawat');
     }
 
     public function test_apotek_page_returns_ok(): void
     {
         $response = $this->get('/apotek');
         $response->assertStatus(200)
-            ->assertSee('Apotek');
+            ->assertSee('Apotek')
+            ->assertSee('Nama Pasien')
+            ->assertSee('Jenis Rawat');
     }
 
     public function test_invalid_unit_returns_404(): void
