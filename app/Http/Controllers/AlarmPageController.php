@@ -19,9 +19,12 @@ class AlarmPageController extends Controller
         }
 
         $unitConfig = $units[$unit];
-        $pollInterval = config('alarm.poll_interval_ms', 7000);
+        $pollInterval = config('alarm.poll_interval_ms', 5000);
 
         $today = Carbon::today()->toDateString();
+
+        // Deteksi order baru sebelum render halaman awal
+        AlarmLog::detectUnrecorded($unit);
 
         $activeAlarms = AlarmLog::where('jenis', $unit)
             ->whereNull('waktu_ack')

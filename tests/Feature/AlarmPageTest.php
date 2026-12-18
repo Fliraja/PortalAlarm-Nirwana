@@ -21,7 +21,7 @@ class AlarmPageTest extends TestCase
         $response = $this->get('/lab');
         $response->assertStatus(200)
             ->assertSee('Lab')
-            ->assertSee('Mode Alarm');
+            ->assertSee('Monitoring');
     }
 
     public function test_radiologi_page_returns_ok(): void
