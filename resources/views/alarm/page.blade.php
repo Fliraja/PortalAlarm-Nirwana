@@ -82,6 +82,25 @@
             display: flex;
             align-items: center;
             gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .printer-status-pill {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 5px 10px;
+            border-radius: 6px;
+            background: #e2e8f0;
+            color: #334155;
+            border: 1px solid #cbd5e1;
+        }
+
+        .printer-status-pill.connected {
+            background: #e4f5ec;
+            color: #0d7a4a;
+            border-color: #86efac;
         }
 
         .status-pill {
@@ -459,6 +478,11 @@
         </a>
 
         <div class="navbar-actions">
+            @if($unit === 'apotek')
+                <div id="printer-status-pill" class="printer-status-pill" title="Status koneksi QZ Tray untuk cetak langsung">
+                    Printer: Mode Browser
+                </div>
+            @endif
             <div id="polling-status-pill" class="status-pill active">
                 <span class="indicator-dot"></span>
                 <span id="polling-status-text">Monitoring Aktif ({{ (int)($pollInterval / 1000) }}s)</span>
@@ -589,6 +613,7 @@
 
     @if($unit === 'apotek')
         <iframe id="resep-print-frame" title="Frame Cetak Resep" style="position:fixed;width:0;height:0;border:0;right:0;bottom:0;" aria-hidden="true"></iframe>
+        <script src="{{ asset('js/qz-tray.js') }}"></script>
     @endif
 
     <script>
@@ -597,6 +622,11 @@
         const POLL_URL = @json(url("/api/alarm/{$unit}/poll"));
         const ACK_BASE_URL = @json(url('/api/alarm'));
         const PRINT_RESEP_BASE_URL = @json(url('/apotek/resep'));
+        const QZ_ENABLED = @json($unit === 'apotek' && ! empty($apotekPrint['qz_enabled']));
+        const QZ_PRINTER_NAME = @json((string) ($apotekPrint['printer_name'] ?? 'XH-80UL'));
+        const QZ_PAPER_WIDTH_MM = {{ (int) ($apotekPrint['paper_width_mm'] ?? 80) }};
+        const QZ_CERT_URL = @json(url('/api/qz/certificate'));
+        const QZ_SIGN_URL = @json(url('/api/qz/sign'));
 
         // State tracking
         let seenAlarmIds = new Set();
@@ -1024,14 +1054,385 @@
             }
         }
 
-        // Cetak struk resep thermal 80mm via hidden iframe (khusus unit apotek)
-        function printResep(kodePermintaan) {
-            if (UNIT !== 'apotek' || !kodePermintaan) return;
+        // Status badge printer QZ Tray (khusus unit apotek)
+        function setPrinterStatus(connected, label) {
+            const pill = document.getElementById('printer-status-pill');
+            if (!pill) return;
+            pill.textContent = label;
+            pill.classList.toggle('connected', Boolean(connected));
+        }
+
+        // Inisialisasi QZ Tray dengan auto-sign sertifikat RSA dari backend
+        let qzSecurityConfigured = false;
+        let cachedQzPrinter = null;
+
+        async function resolveQzPrinter() {
+            if (cachedQzPrinter) return cachedQzPrinter;
+            cachedQzPrinter = await qz.printers.find(QZ_PRINTER_NAME);
+            return cachedQzPrinter;
+        }
+
+        function configureQzSecurity() {
+            if (qzSecurityConfigured || typeof qz === 'undefined') return;
+            qzSecurityConfigured = true;
+
+            qz.security.setCertificatePromise(function (resolve, reject) {
+                fetch(QZ_CERT_URL, { cache: 'no-store' })
+                    .then((res) => res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status)))
+                    .then(resolve)
+                    .catch(reject);
+            });
+
+            qz.security.setSignatureAlgorithm('SHA512');
+            qz.security.setSignaturePromise(function (toSign) {
+                return function (resolve, reject) {
+                    fetch(QZ_SIGN_URL, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'text/plain'
+                        },
+                        body: JSON.stringify({ request: toSign })
+                    })
+                        .then((res) => res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status)))
+                        .then(resolve)
+                        .catch(reject);
+                };
+            });
+        }
+
+        async function initQzTray() {
+            if (UNIT !== 'apotek') return;
+            if (!QZ_ENABLED || typeof qz === 'undefined') {
+                setPrinterStatus(false, 'Printer: Mode Browser');
+                return;
+            }
+
+            configureQzSecurity();
+
+            try {
+                if (!qz.websocket.isActive()) {
+                    await qz.websocket.connect({ retries: 2, delay: 1 });
+                }
+                await resolveQzPrinter();
+                setPrinterStatus(true, `Printer: ${QZ_PRINTER_NAME} (Silent)`);
+
+                qz.websocket.setClosedCallbacks(() => {
+                    cachedQzPrinter = null;
+                    setPrinterStatus(false, 'Printer: Mode Browser');
+                });
+            } catch (err) {
+                cachedQzPrinter = null;
+                console.warn('QZ Tray tidak terhubung, fallback ke mode browser:', err);
+                setPrinterStatus(false, 'Printer: Mode Browser');
+            }
+        }
+
+        // Fallback cetak struk resep thermal 80mm via hidden iframe (modal browser)
+        function printResepViaIframe(kodePermintaan) {
             const frame = document.getElementById('resep-print-frame');
             if (!frame) return;
 
             const encoded = encodeURIComponent(String(kodePermintaan).trim());
             frame.src = `${PRINT_RESEP_BASE_URL}/${encoded}/print?t=${Date.now()}`;
+        }
+
+        // Helper load image dari Data URI untuk Canvas thermal
+        function loadCanvasImage(src) {
+            return new Promise((resolve) => {
+                if (!src) {
+                    resolve(null);
+                    return;
+                }
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+        }
+
+        // Pecah teks panjang sesuai lebar kolom Canvas
+        function wrapCanvasText(ctx, text, maxWidth) {
+            const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+            if (words.length === 0) return ['-'];
+
+            const lines = [];
+            let current = words[0];
+
+            for (let i = 1; i < words.length; i++) {
+                const candidate = current + ' ' + words[i];
+                if (ctx.measureText(candidate).width <= maxWidth) {
+                    current = candidate;
+                } else {
+                    lines.push(current);
+                    current = words[i];
+                }
+            }
+            lines.push(current);
+            return lines;
+        }
+
+        // Render struk resep ke PNG 203 DPI di Canvas Chrome (hindari bug font JavaFX HTML QZ Tray)
+        async function renderResepCanvasImage(data, paperWidthMm) {
+            const dpi = 203;
+            const pxPerMm = dpi / 25.4; // ~7.992 px/mm
+            const widthPx = Math.round(paperWidthMm * pxPerMm); // 639px pada 80mm
+            const padX = Math.round(4 * pxPerMm); // 4mm margin kiri & kanan -> 72mm area cetak
+            const contentWidth = widthPx - padX * 2;
+            const rightEdge = widthPx - padX;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = widthPx;
+            canvas.height = 2400; // sementara untuk ukur tinggi aktual
+            const ctx = canvas.getContext('2d');
+
+            const logoImg = await loadCanvasImage(data.kop && data.kop.logo_data_uri);
+            const fontFamily = 'Tahoma, Arial, Helvetica, sans-serif';
+
+            // Pre-layout helper: ukur dulu lalu gambar ulang di canvas ukuran pas
+            function drawReceipt(targetCtx) {
+                targetCtx.fillStyle = '#ffffff';
+                targetCtx.fillRect(0, 0, widthPx, targetCtx.canvas.height);
+                targetCtx.fillStyle = '#000000';
+                targetCtx.strokeStyle = '#000000';
+                targetCtx.textBaseline = 'top';
+
+                let y = Math.round(3 * pxPerMm);
+
+                // 1. Kop RS (Logo kiri + teks rata tengah di kanan logo)
+                const logoBoxW = logoImg ? Math.round(13 * pxPerMm) : 0;
+                const logoGap = logoImg ? Math.round(2 * pxPerMm) : 0;
+                const kopTextX = padX + logoBoxW + logoGap;
+                const kopTextW = contentWidth - logoBoxW - logoGap;
+                const kopCenterX = kopTextX + kopTextW / 2;
+
+                let kopTextY = y;
+                targetCtx.textAlign = 'center';
+                targetCtx.font = `700 23px ${fontFamily}`;
+                const titleLines = wrapCanvasText(targetCtx, (data.kop && data.kop.nama_instansi) || 'RUMAH SAKIT UMUM NIRWANA', kopTextW);
+                titleLines.forEach((line) => {
+                    targetCtx.fillText(line, kopCenterX, kopTextY);
+                    kopTextY += 27;
+                });
+
+                targetCtx.font = `400 18px ${fontFamily}`;
+                const subLines = [];
+                if (data.kop && data.kop.alamat_lengkap) {
+                    wrapCanvasText(targetCtx, data.kop.alamat_lengkap, kopTextW).forEach((l) => subLines.push(l));
+                }
+                if (data.kop && data.kop.kontak) {
+                    wrapCanvasText(targetCtx, data.kop.kontak, kopTextW).forEach((l) => subLines.push(l));
+                }
+                if (data.kop && data.kop.email) {
+                    wrapCanvasText(targetCtx, 'E-mail : ' + data.kop.email, kopTextW).forEach((l) => subLines.push(l));
+                }
+                subLines.forEach((line) => {
+                    targetCtx.fillText(line, kopCenterX, kopTextY);
+                    kopTextY += 22;
+                });
+
+                const kopTextHeight = kopTextY - y;
+                let logoHeightDrawn = 0;
+                if (logoImg && logoImg.width > 0 && logoImg.height > 0) {
+                    const maxLogoPx = Math.round(12 * pxPerMm);
+                    const scale = Math.min(maxLogoPx / logoImg.width, maxLogoPx / logoImg.height);
+                    const drawW = Math.round(logoImg.width * scale);
+                    const drawH = Math.round(logoImg.height * scale);
+                    const logoY = y + Math.max(0, Math.round((kopTextHeight - drawH) / 2));
+                    targetCtx.drawImage(logoImg, padX, logoY, drawW, drawH);
+                    logoHeightDrawn = drawH;
+                }
+
+                y = Math.max(kopTextY, y + logoHeightDrawn) + Math.round(2 * pxPerMm);
+
+                // Garis ganda kop
+                targetCtx.lineWidth = 2;
+                targetCtx.beginPath();
+                targetCtx.moveTo(padX, y);
+                targetCtx.lineTo(rightEdge, y);
+                targetCtx.stroke();
+                y += 4;
+                targetCtx.beginPath();
+                targetCtx.moveTo(padX, y);
+                targetCtx.lineTo(rightEdge, y);
+                targetCtx.stroke();
+                y += Math.round(2.5 * pxPerMm);
+
+                // 2. Identitas Pasien (tanpa No. Rawat & No. Resep)
+                const labelW = Math.round(25 * pxPerMm);
+                const colonX = padX + labelW;
+                const valX = colonX + Math.round(3 * pxPerMm);
+                const valMaxW = rightEdge - valX;
+
+                const metaRows = [
+                    ['Nama Pasien', data.resep.nm_pasien],
+                    ['No. R.M.', data.resep.no_rkm_medis],
+                    ['Penanggung', data.resep.penanggung],
+                    ['Pemberi Resep', data.resep.pemberi_resep],
+                ];
+
+                targetCtx.textAlign = 'left';
+                metaRows.forEach(([label, val]) => {
+                    targetCtx.font = `400 20px ${fontFamily}`;
+                    targetCtx.fillText(label, padX, y);
+                    targetCtx.fillText(':', colonX, y);
+
+                    targetCtx.font = `600 20px ${fontFamily}`;
+                    const wrapped = wrapCanvasText(targetCtx, val, valMaxW);
+                    wrapped.forEach((line) => {
+                        targetCtx.fillText(line, valX, y);
+                        y += 25;
+                    });
+                    y += 2;
+                });
+
+                y += Math.round(1.5 * pxPerMm);
+                targetCtx.lineWidth = 2;
+                targetCtx.beginPath();
+                targetCtx.moveTo(padX, y);
+                targetCtx.lineTo(rightEdge, y);
+                targetCtx.stroke();
+                y += Math.round(2 * pxPerMm);
+
+                // 3. Daftar Item Obat (tanpa harga & tanpa aturan pakai)
+                const items = Array.isArray(data.items) ? data.items : [];
+                if (items.length === 0) {
+                    targetCtx.font = `400 19px ${fontFamily}`;
+                    targetCtx.textAlign = 'center';
+                    targetCtx.fillText('(Belum ada item obat tercatat. Cek di Khanza.)', padX + contentWidth / 2, y);
+                    y += 30;
+                } else {
+                    const noColW = Math.round(6 * pxPerMm);
+                    const qtyColReserve = Math.round(20 * pxPerMm);
+                    const nameX = padX + noColW;
+                    const nameMaxW = contentWidth - noColW - qtyColReserve;
+
+                    items.forEach((item) => {
+                        const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
+
+                        targetCtx.font = `400 20px ${fontFamily}`;
+                        targetCtx.textAlign = 'left';
+                        targetCtx.fillText(String(item.no), padX, y);
+
+                        targetCtx.font = `600 20px ${fontFamily}`;
+                        targetCtx.textAlign = 'right';
+                        targetCtx.fillText(qtyText, rightEdge, y);
+
+                        targetCtx.font = `400 20px ${fontFamily}`;
+                        targetCtx.textAlign = 'left';
+                        const nameLines = wrapCanvasText(targetCtx, item.nama_brng, nameMaxW);
+                        nameLines.forEach((line) => {
+                            targetCtx.fillText(line, nameX, y);
+                            y += 25;
+                        });
+                        y += 4;
+                    });
+                }
+
+                // 4. Tanggal & Slot TTD Dokter (Persiapan TTE)
+                y += Math.round(3.5 * pxPerMm);
+                const sigWidth = Math.round(45 * pxPerMm);
+                const sigCenterX = rightEdge - sigWidth / 2;
+                const kabupaten = (data.kop && data.kop.kabupaten) ? data.kop.kabupaten : 'Banjarbaru';
+
+                targetCtx.textAlign = 'center';
+                targetCtx.font = `400 19px ${fontFamily}`;
+                targetCtx.fillText(`${kabupaten}, ${data.tanggal_resep}`, sigCenterX, y);
+                y += 24;
+
+                // Ruang kosong 20mm untuk QR/barcode TTE tahap 2
+                y += Math.round(20 * pxPerMm);
+
+                targetCtx.font = `700 20px ${fontFamily}`;
+                const docLines = wrapCanvasText(targetCtx, data.resep.pemberi_resep, sigWidth);
+                docLines.forEach((line) => {
+                    targetCtx.fillText(line, sigCenterX, y);
+                    y += 25;
+                });
+
+                y += Math.round(5 * pxPerMm);
+                return y;
+            }
+
+            const totalHeightPx = drawReceipt(ctx);
+            const finalCanvas = document.createElement('canvas');
+            finalCanvas.width = widthPx;
+            finalCanvas.height = totalHeightPx;
+            const finalCtx = finalCanvas.getContext('2d');
+            drawReceipt(finalCtx);
+
+            const dataUrl = finalCanvas.toDataURL('image/png');
+            return {
+                base64: dataUrl.replace(/^data:image\/png;base64,/, ''),
+                heightMm: Math.ceil(totalHeightPx / pxPerMm),
+            };
+        }
+
+        // Cetak struk resep thermal 80mm (QZ Tray Canvas PNG -> auto-fallback iframe)
+        async function printResep(kodePermintaan) {
+            if (UNIT !== 'apotek' || !kodePermintaan) return;
+            const trimmed = String(kodePermintaan).trim();
+            if (!trimmed) return;
+
+            if (QZ_ENABLED && typeof qz !== 'undefined') {
+                try {
+                    const t0 = performance.now();
+                    configureQzSecurity();
+                    if (!qz.websocket.isActive()) {
+                        await qz.websocket.connect({ retries: 1, delay: 0.5 });
+                        setPrinterStatus(true, `Printer: ${QZ_PRINTER_NAME} (Silent)`);
+                    }
+
+                    const encoded = encodeURIComponent(trimmed);
+                    const [dataRes, printer] = await Promise.all([
+                        fetch(`${PRINT_RESEP_BASE_URL}/${encoded}/data?t=${Date.now()}`, {
+                            headers: { 'Accept': 'application/json' }
+                        }),
+                        resolveQzPrinter()
+                    ]);
+                    const tFetch = performance.now();
+
+                    if (!dataRes.ok) {
+                        throw new Error(`Gagal memuat data resep (HTTP ${dataRes.status})`);
+                    }
+
+                    const payload = await dataRes.json();
+                    const rendered = await renderResepCanvasImage(payload, QZ_PAPER_WIDTH_MM);
+                    const tCanvas = performance.now();
+
+                    const config = qz.configs.create(printer, {
+                        size: { width: QZ_PAPER_WIDTH_MM, height: rendered.heightMm },
+                        units: 'mm',
+                        margins: 0,
+                        density: 203,
+                        interpolation: 'nearest-neighbor',
+                        scaleContent: true
+                    });
+
+                    await qz.print(config, [{
+                        type: 'pixel',
+                        format: 'image',
+                        flavor: 'base64',
+                        data: rendered.base64
+                    }]);
+                    const tPrint = performance.now();
+
+                    console.info(
+                        `[QZ Print ${trimmed}] fetch+printer: ${Math.round(tFetch - t0)}ms | canvas: ${Math.round(tCanvas - tFetch)}ms | qz.print: ${Math.round(tPrint - tCanvas)}ms | total: ${Math.round(tPrint - t0)}ms`
+                    );
+                    return;
+                } catch (err) {
+                    cachedQzPrinter = null;
+                    console.warn('Silent print QZ Tray gagal, fallback ke iframe browser:', err);
+                    setPrinterStatus(false, 'Printer: Mode Browser');
+                }
+            }
+
+            printResepViaIframe(trimmed);
+        }
+
+        if (UNIT === 'apotek') {
+            initQzTray();
         }
 
         // Acknowledge Alarm (Optimistic Update)

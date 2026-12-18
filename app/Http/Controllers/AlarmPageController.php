@@ -55,6 +55,11 @@ class AlarmPageController extends Controller
             'activeAlarms' => $activeAlarms,
             'todayLogs' => $todayLogs,
             'stats' => $stats,
+            'apotekPrint' => config('alarm.apotek_print', [
+                'qz_enabled' => false,
+                'printer_name' => 'XH-80UL',
+                'paper_width_mm' => 80,
+            ]),
         ]);
     }
 }

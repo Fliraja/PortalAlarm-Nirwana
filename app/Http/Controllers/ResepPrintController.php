@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Carbon\Carbon;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -11,6 +12,42 @@ use Illuminate\Support\Facades\DB;
 class ResepPrintController extends Controller
 {
     public function show(Request $request, string $noResep): View
+    {
+        $payload = $this->fetchResepPayload($noResep);
+        $qzMode = $request->query('mode') === 'qz';
+
+        return view('alarm.print-resep', [
+            'kop' => $payload['kop'],
+            'resep' => $payload['resep'],
+            'items' => $payload['items'],
+            'tanggalResep' => $payload['tanggalResep'],
+            'autoprint' => ! $qzMode && $request->query('autoprint') !== '0',
+            'qzMode' => $qzMode,
+        ]);
+    }
+
+    public function data(string $noResep): JsonResponse
+    {
+        $payload = $this->fetchResepPayload($noResep);
+
+        return response()->json([
+            'kop' => $payload['kop'],
+            'resep' => [
+                'nm_pasien' => $payload['resep']->nm_pasien,
+                'no_rkm_medis' => $payload['resep']->no_rkm_medis,
+                'penanggung' => $payload['resep']->penanggung,
+                'pemberi_resep' => $payload['resep']->pemberi_resep,
+                'kd_dokter' => $payload['resep']->kd_dokter,
+            ],
+            'items' => $payload['items']->values()->all(),
+            'tanggal_resep' => $payload['tanggalResep'],
+        ]);
+    }
+
+    /**
+     * @return array{kop: array<string, string|null>, resep: object, items: \Illuminate\Support\Collection<int, array<string, mixed>>, tanggalResep: string}
+     */
+    private function fetchResepPayload(string $noResep): array
     {
         $resep = DB::connection('khanza')
             ->table('resep_obat as ro')
@@ -73,13 +110,12 @@ class ResepPrintController extends Controller
             ? $resep->tgl_peresepan
             : Carbon::today()->toDateString();
 
-        return view('alarm.print-resep', [
+        return [
             'kop' => $kop,
             'resep' => $resep,
             'items' => $items,
             'tanggalResep' => $tanggalResep,
-            'autoprint' => $request->query('autoprint') !== '0',
-        ]);
+        ];
     }
 
     private function formatJumlah(float $jml): string

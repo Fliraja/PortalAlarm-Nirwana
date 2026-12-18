@@ -18,7 +18,7 @@
 
         html,
         body {
-            background: #f1f5f9;
+            background: {{ ! empty($qzMode) ? '#ffffff' : '#f1f5f9' }};
             color: #000000;
             font-family: Tahoma, Arial, Helvetica, sans-serif;
             font-size: 11px;
@@ -69,9 +69,9 @@
 
         .receipt-sheet {
             width: 80mm;
-            margin: 0 auto 16px;
+            margin: {{ ! empty($qzMode) ? '0' : '0 auto 16px' }};
             background: #ffffff;
-            padding: 3mm 4mm 5mm;
+            padding: {{ ! empty($qzMode) ? '2mm 4mm 4mm' : '3mm 4mm 5mm' }};
         }
 
         .receipt-content {
@@ -234,10 +234,12 @@
     </style>
 </head>
 <body>
-    <div class="preview-toolbar no-print">
-        <span class="preview-label">Pratinjau Struk 80mm</span>
-        <button type="button" class="btn-print-now" onclick="window.print()">Cetak Sekarang</button>
-    </div>
+    @if(empty($qzMode))
+        <div class="preview-toolbar no-print">
+            <span class="preview-label">Pratinjau Struk 80mm</span>
+            <button type="button" class="btn-print-now" onclick="window.print()">Cetak Sekarang</button>
+        </div>
+    @endif
 
     <main class="receipt-sheet">
         <div class="receipt-content">
