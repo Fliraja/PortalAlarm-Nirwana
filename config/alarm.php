@@ -28,4 +28,12 @@ return [
         ],
     ],
     'poll_interval_ms' => env('ALARM_POLL_INTERVAL_MS', 7000),
+    'apotek_print' => [
+        'qz_enabled' => filter_var(env('APOTEK_QZ_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'qz_mode' => env('APOTEK_QZ_MODE', 'raw-raster'), // 'raw-raster' (hybrid cepat+rapi) | 'raw' (teks ESC/POS) | 'image' (Canvas GDI)
+        'printer_name' => env('APOTEK_PRINTER_NAME', 'XH-80UL'),
+        'paper_width_mm' => (int) env('APOTEK_PRINTER_WIDTH_MM', 80),
+        'certificate_path' => env('QZ_CERTIFICATE_PATH', storage_path('app/qz/digital-certificate.txt')),
+        'private_key_path' => env('QZ_PRIVATE_KEY_PATH', storage_path('app/qz/private-key.pem')),
+    ],
 ];
