@@ -623,6 +623,7 @@
         const ACK_BASE_URL = @json(url('/api/alarm'));
         const PRINT_RESEP_BASE_URL = @json(url('/apotek/resep'));
         const QZ_ENABLED = @json($unit === 'apotek' && ! empty($apotekPrint['qz_enabled']));
+        const QZ_PRINT_MODE = @json((string) ($apotekPrint['qz_mode'] ?? 'raw'));
         const QZ_PRINTER_NAME = @json((string) ($apotekPrint['printer_name'] ?? 'XH-80UL'));
         const QZ_PAPER_WIDTH_MM = {{ (int) ($apotekPrint['paper_width_mm'] ?? 80) }};
         const QZ_CERT_URL = @json(url('/api/qz/certificate'));
@@ -1172,12 +1173,12 @@
             return lines;
         }
 
-        // Render struk resep ke PNG 203 DPI di Canvas Chrome (hindari bug font JavaFX HTML QZ Tray)
-        async function renderResepCanvasImage(data, paperWidthMm) {
+        // Render struk resep ke Canvas 203 DPI di Chrome (dipakai mode raw-raster & image)
+        async function renderResepCanvas(data, paperWidthMm, exactDotWidth = null) {
             const dpi = 203;
             const pxPerMm = dpi / 25.4; // ~7.992 px/mm
-            const widthPx = Math.round(paperWidthMm * pxPerMm); // 639px pada 80mm
-            const padX = Math.round(4 * pxPerMm); // 4mm margin kiri & kanan -> 72mm area cetak
+            const widthPx = exactDotWidth ? exactDotWidth : Math.round(paperWidthMm * pxPerMm);
+            const padX = exactDotWidth ? 8 : Math.round(4 * pxPerMm);
             const contentWidth = widthPx - padX * 2;
             const rightEdge = widthPx - padX;
 
@@ -1361,14 +1362,271 @@
             const finalCtx = finalCanvas.getContext('2d');
             drawReceipt(finalCtx);
 
-            const dataUrl = finalCanvas.toDataURL('image/png');
             return {
-                base64: dataUrl.replace(/^data:image\/png;base64,/, ''),
+                canvas: finalCanvas,
+                widthPx: widthPx,
+                heightPx: totalHeightPx,
                 heightMm: Math.ceil(totalHeightPx / pxPerMm),
             };
         }
 
-        // Cetak struk resep thermal 80mm (QZ Tray Canvas PNG -> auto-fallback iframe)
+        // Konversi Canvas 1:1 (576px = 72mm @ 203 DPI) menjadi byte raster ESC/POS GS v 0 + auto-cut
+        async function buildEscPosRasterFromCanvasBase64(data, paperWidthMm) {
+            const printableDots = paperWidthMm >= 72 ? 576 : 384; // 576 dots untuk 80mm (kelipatan 8)
+            const rendered = await renderResepCanvas(data, paperWidthMm, printableDots);
+            const { canvas, widthPx, heightPx } = rendered;
+            const ctx = canvas.getContext('2d');
+            const pixels = ctx.getImageData(0, 0, widthPx, heightPx).data;
+            const widthBytes = widthPx / 8;
+
+            const out = [];
+            const push = (arr) => { for (let i = 0; i < arr.length; i++) out.push(arr[i]); };
+
+            // ESC @ (Init) + ESC a 1 (Center)
+            push([0x1B, 0x40, 0x1B, 0x61, 0x01]);
+
+            // Pecah per band tinggi 200px agar aman di buffer printer thermal untuk resep panjang
+            const bandHeight = 200;
+            for (let yStart = 0; yStart < heightPx; yStart += bandHeight) {
+                const sliceH = Math.min(bandHeight, heightPx - yStart);
+                push([
+                    0x1D, 0x76, 0x30, 0x00,
+                    widthBytes & 0xFF, (widthBytes >> 8) & 0xFF,
+                    sliceH & 0xFF, (sliceH >> 8) & 0xFF,
+                ]);
+
+                for (let y = yStart; y < yStart + sliceH; y++) {
+                    const rowOffset = y * widthPx * 4;
+                    for (let xb = 0; xb < widthBytes; xb++) {
+                        let b = 0;
+                        const baseX = xb * 8;
+                        for (let bit = 0; bit < 8; bit++) {
+                            const idx = rowOffset + (baseX + bit) * 4;
+                            const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+                            if (lum < 185) {
+                                b |= (0x80 >> bit);
+                            }
+                        }
+                        out.push(b);
+                    }
+                }
+            }
+
+            // Feed 3 baris + Auto-Cut (GS V 66 0)
+            push([0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00]);
+            return bytesToBase64(out);
+        }
+
+        // Cache byte logo raster ESC/POS (GS v 0) supaya tidak re-decode tiap cetak
+        let cachedEscPosLogoBytes = null;
+        let cachedEscPosLogoSrc = null;
+
+        async function getEscPosLogoBytes(logoDataUri) {
+            if (!logoDataUri) return [];
+            if (cachedEscPosLogoSrc === logoDataUri && cachedEscPosLogoBytes) {
+                return cachedEscPosLogoBytes;
+            }
+
+            const img = await loadCanvasImage(logoDataUri);
+            if (!img || !img.width || !img.height) return [];
+
+            // Ukuran logo proporsional ~96px (12mm di 203 DPI), lebar wajib kelipatan 8
+            const maxDim = 96;
+            const scale = Math.min(maxDim / img.width, maxDim / img.height);
+            const rawW = Math.max(8, Math.round(img.width * scale));
+            const width = Math.ceil(rawW / 8) * 8;
+            const height = Math.max(8, Math.round(img.height * scale));
+
+            const c = document.createElement('canvas');
+            c.width = width;
+            c.height = height;
+            const cctx = c.getContext('2d');
+            cctx.fillStyle = '#ffffff';
+            cctx.fillRect(0, 0, width, height);
+            const offsetX = Math.floor((width - rawW) / 2);
+            cctx.drawImage(img, offsetX, 0, rawW, height);
+
+            const pixels = cctx.getImageData(0, 0, width, height).data;
+            const widthBytes = width / 8;
+            const bytes = [
+                0x1D, 0x76, 0x30, 0x00,
+                widthBytes & 0xFF, (widthBytes >> 8) & 0xFF,
+                height & 0xFF, (height >> 8) & 0xFF,
+            ];
+
+            for (let y = 0; y < height; y++) {
+                for (let xb = 0; xb < widthBytes; xb++) {
+                    let b = 0;
+                    for (let bit = 0; bit < 8; bit++) {
+                        const x = xb * 8 + bit;
+                        const idx = (y * width + x) * 4;
+                        const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+                        if (lum < 180) {
+                            b |= (0x80 >> bit);
+                        }
+                    }
+                    bytes.push(b);
+                }
+            }
+
+            cachedEscPosLogoSrc = logoDataUri;
+            cachedEscPosLogoBytes = bytes;
+            return bytes;
+        }
+
+        function wrapPlainText(text, maxChars) {
+            const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+            if (words.length === 0) return ['-'];
+
+            const lines = [];
+            let current = '';
+            words.forEach((word) => {
+                if (current === '') {
+                    current = word;
+                } else if ((current + ' ' + word).length <= maxChars) {
+                    current += ' ' + word;
+                } else {
+                    lines.push(current);
+                    current = word;
+                }
+            });
+            if (current !== '') lines.push(current);
+            return lines;
+        }
+
+        function asciiBytes(str) {
+            const clean = String(str || '')
+                .replace(/[\u2013\u2014]/g, '-')
+                .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, ' ');
+            const out = [];
+            for (let i = 0; i < clean.length; i++) {
+                out.push(clean.charCodeAt(i) & 0xFF);
+            }
+            return out;
+        }
+
+        function bytesToBase64(bytes) {
+            let binary = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode.apply(null, bytes.slice(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }
+
+        // Bangun perintah Raw ESC/POS 80mm (48 kolom Font A) untuk cetak instan < 0.5 detik
+        async function buildEscPosReceiptBase64(data) {
+            const cols = 48;
+            const out = [];
+            const push = (arr) => { for (let i = 0; i < arr.length; i++) out.push(arr[i]); };
+            const line = (text = '') => push(asciiBytes(text + '\n'));
+
+            // ESC @ (Init printer)
+            push([0x1B, 0x40]);
+
+            // Center align untuk logo + kop RS
+            push([0x1B, 0x61, 0x01]);
+            const logoBytes = await getEscPosLogoBytes(data.kop && data.kop.logo_data_uri);
+            if (logoBytes.length > 0) {
+                push(logoBytes);
+                line('');
+            }
+
+            // Bold ON untuk nama RS
+            push([0x1B, 0x45, 0x01]);
+            wrapPlainText((data.kop && data.kop.nama_instansi) || 'RUMAH SAKIT UMUM NIRWANA', cols)
+                .forEach((l) => line(l));
+            push([0x1B, 0x45, 0x00]);
+
+            if (data.kop && data.kop.alamat_lengkap) {
+                wrapPlainText(data.kop.alamat_lengkap, cols).forEach((l) => line(l));
+            }
+            if (data.kop && data.kop.kontak) {
+                line(data.kop.kontak);
+            }
+            if (data.kop && data.kop.email) {
+                line('E-mail : ' + data.kop.email);
+            }
+
+            // Garis ganda pemisah kop
+            push([0x1B, 0x61, 0x00]); // Left align
+            line('='.repeat(cols));
+
+            // Identitas pasien (tanpa No. Rawat & No. Resep)
+            const metaRows = [
+                ['Nama Pasien', data.resep.nm_pasien],
+                ['No. R.M.', data.resep.no_rkm_medis],
+                ['Penanggung', data.resep.penanggung],
+                ['Pemberi Resep', data.resep.pemberi_resep],
+            ];
+            const labelWidth = 14;
+            const valueWidth = cols - labelWidth - 2; // 32 char
+            metaRows.forEach(([label, val]) => {
+                const wrapped = wrapPlainText(val, valueWidth);
+                line(label.padEnd(labelWidth, ' ') + ': ' + wrapped[0]);
+                for (let i = 1; i < wrapped.length; i++) {
+                    line(' '.repeat(labelWidth + 2) + wrapped[i]);
+                }
+            });
+
+            line('-'.repeat(cols));
+
+            // Daftar obat (tanpa harga & tanpa aturan pakai)
+            const items = Array.isArray(data.items) ? data.items : [];
+            if (items.length === 0) {
+                push([0x1B, 0x61, 0x01]);
+                line('(Belum ada item obat tercatat. Cek di Khanza.)');
+                push([0x1B, 0x61, 0x00]);
+            } else {
+                items.forEach((item) => {
+                    const noPrefix = String(item.no).padEnd(3, ' ');
+                    const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
+                    const qtyCol = Math.max(qtyText.length + 1, 12);
+                    const nameCol = Math.max(12, cols - 3 - qtyCol);
+                    const nameLines = wrapPlainText(item.nama_brng, nameCol);
+
+                    line(noPrefix + nameLines[0].padEnd(nameCol, ' ') + qtyText.padStart(qtyCol, ' '));
+                    for (let i = 1; i < nameLines.length; i++) {
+                        line('   ' + nameLines[i]);
+                    }
+                });
+            }
+
+            // Tanggal & slot kosong TTD dokter (persiapan QR TTE tahap 2)
+            line('');
+            const sigBlockWidth = 28;
+            const sigIndent = ' '.repeat(cols - sigBlockWidth);
+            const centerInSig = (txt) => {
+                const s = String(txt || '').trim();
+                if (s.length >= sigBlockWidth) return sigIndent + s.slice(0, sigBlockWidth);
+                const padLeft = Math.floor((sigBlockWidth - s.length) / 2);
+                return sigIndent + ' '.repeat(padLeft) + s;
+            };
+
+            const kabupaten = (data.kop && data.kop.kabupaten) ? data.kop.kabupaten : 'Banjarbaru';
+            line(centerInSig(`${kabupaten}, ${data.tanggal_resep}`));
+
+            // Ruang kosong ~20mm untuk QR TTE tahap 2
+            line('');
+            line('');
+            line('');
+            line('');
+            line('');
+
+            push([0x1B, 0x45, 0x01]); // Bold ON nama dokter
+            wrapPlainText(data.resep.pemberi_resep, sigBlockWidth).forEach((l) => line(centerInSig(l)));
+            push([0x1B, 0x45, 0x00]);
+
+            // Feed + Auto-Cut (GS V 66 0)
+            line('');
+            line('');
+            line('');
+            push([0x1D, 0x56, 0x42, 0x00]);
+
+            return bytesToBase64(out);
+        }
+
+        // Cetak struk resep thermal 80mm (QZ Tray Raw ESC/POS atau Canvas PNG -> auto-fallback iframe)
         async function printResep(kodePermintaan) {
             if (UNIT !== 'apotek' || !kodePermintaan) return;
             const trimmed = String(kodePermintaan).trim();
@@ -1397,7 +1655,47 @@
                     }
 
                     const payload = await dataRes.json();
-                    const rendered = await renderResepCanvasImage(payload, QZ_PAPER_WIDTH_MM);
+
+                    if (QZ_PRINT_MODE === 'raw-raster') {
+                        const base64Raster = await buildEscPosRasterFromCanvasBase64(payload, QZ_PAPER_WIDTH_MM);
+                        const tBuild = performance.now();
+
+                        const config = qz.configs.create(printer);
+                        await qz.print(config, [{
+                            type: 'raw',
+                            format: 'command',
+                            flavor: 'base64',
+                            data: base64Raster
+                        }]);
+                        const tPrint = performance.now();
+
+                        console.info(
+                            `[QZ HYBRID ${trimmed}] fetch+printer: ${Math.round(tFetch - t0)}ms | raster: ${Math.round(tBuild - tFetch)}ms | qz.print: ${Math.round(tPrint - tBuild)}ms | total: ${Math.round(tPrint - t0)}ms`
+                        );
+                        return;
+                    }
+
+                    if (QZ_PRINT_MODE === 'raw') {
+                        const base64EscPos = await buildEscPosReceiptBase64(payload);
+                        const tBuild = performance.now();
+
+                        const config = qz.configs.create(printer);
+                        await qz.print(config, [{
+                            type: 'raw',
+                            format: 'command',
+                            flavor: 'base64',
+                            data: base64EscPos
+                        }]);
+                        const tPrint = performance.now();
+
+                        console.info(
+                            `[QZ RAW ${trimmed}] fetch+printer: ${Math.round(tFetch - t0)}ms | escpos: ${Math.round(tBuild - tFetch)}ms | qz.print: ${Math.round(tPrint - tBuild)}ms | total: ${Math.round(tPrint - t0)}ms`
+                        );
+                        return;
+                    }
+
+                    const rendered = await renderResepCanvas(payload, QZ_PAPER_WIDTH_MM);
+                    const pngBase64 = rendered.canvas.toDataURL('image/png').replace(/^data:image\/png;base64,/, '');
                     const tCanvas = performance.now();
 
                     const config = qz.configs.create(printer, {
@@ -1413,12 +1711,12 @@
                         type: 'pixel',
                         format: 'image',
                         flavor: 'base64',
-                        data: rendered.base64
+                        data: pngBase64
                     }]);
                     const tPrint = performance.now();
 
                     console.info(
-                        `[QZ Print ${trimmed}] fetch+printer: ${Math.round(tFetch - t0)}ms | canvas: ${Math.round(tCanvas - tFetch)}ms | qz.print: ${Math.round(tPrint - tCanvas)}ms | total: ${Math.round(tPrint - t0)}ms`
+                        `[QZ IMG ${trimmed}] fetch+printer: ${Math.round(tFetch - t0)}ms | canvas: ${Math.round(tCanvas - tFetch)}ms | qz.print: ${Math.round(tPrint - tCanvas)}ms | total: ${Math.round(tPrint - t0)}ms`
                     );
                     return;
                 } catch (err) {
