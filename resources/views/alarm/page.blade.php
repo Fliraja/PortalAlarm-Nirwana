@@ -391,7 +391,40 @@
         .alarm-card-header {
             display: flex;
             align-items: center;
-            gap: 10px;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .alarm-patient {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-top: 2px;
+        }
+
+        .badge-jenis-rawat {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+
+        .badge-rawat-ralan {
+            background: #e0f2fe;
+            color: #0369a1;
+        }
+
+        .badge-rawat-ranap {
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .badge-rawat-default {
+            background: #e2e8f0;
+            color: #475569;
         }
 
         .alarm-code {
@@ -566,7 +599,16 @@
                             <div class="alarm-card-header">
                                 <span class="alarm-code">{{ $alarm->kode_permintaan }}</span>
                                 <span class="alarm-badge-rawat">No. Rawat: {{ $alarm->no_rawat }}</span>
+                                @php
+                                    $rawatClass = match($alarm->jenis_rawat ?? '-') {
+                                        'Ralan' => 'badge-rawat-ralan',
+                                        'Ranap' => 'badge-rawat-ranap',
+                                        default => 'badge-rawat-default',
+                                    };
+                                @endphp
+                                <span class="badge-jenis-rawat {{ $rawatClass }}">{{ $alarm->jenis_rawat ?? '-' }}</span>
                             </div>
+                            <div class="alarm-patient">{{ $alarm->nama_pasien ?? '-' }}</div>
                             <div class="alarm-time">
                                 🕒 Masuk: {{ $alarm->waktu_terdeteksi?->format('H:i:s') }} ({{ $alarm->waktu_terdeteksi?->diffForHumans() }})
                             </div>
@@ -608,6 +650,8 @@
                             <th>No</th>
                             <th>Kode Permintaan</th>
                             <th>No. Rawat</th>
+                            <th>Nama Pasien</th>
+                            <th>Jenis Rawat</th>
                             <th>Waktu Masuk</th>
                             <th>Waktu Selesai</th>
                             <th>Status</th>
@@ -618,10 +662,19 @@
                     </thead>
                     <tbody id="history-tbody">
                         @forelse($todayLogs as $index => $log)
+                            @php
+                                $logRawatClass = match($log->jenis_rawat ?? '-') {
+                                    'Ralan' => 'badge-rawat-ralan',
+                                    'Ranap' => 'badge-rawat-ranap',
+                                    default => 'badge-rawat-default',
+                                };
+                            @endphp
                             <tr id="history-row-{{ $log->id }}">
                                 <td>{{ $index + 1 }}</td>
                                 <td style="font-family: monospace; font-weight: 600;">{{ $log->kode_permintaan }}</td>
                                 <td>{{ $log->no_rawat }}</td>
+                                <td style="font-weight: 600;">{{ $log->nama_pasien ?? '-' }}</td>
+                                <td><span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log->jenis_rawat ?? '-' }}</span></td>
                                 <td>{{ $log->waktu_terdeteksi?->format('H:i:s') ?? '-' }}</td>
                                 <td>{{ $log->waktu_ack?->format('H:i:s') ?? '-' }}</td>
                                 <td>
@@ -642,7 +695,7 @@
                             </tr>
                         @empty
                             <tr id="history-empty-row">
-                                <td colspan="{{ $unit === 'apotek' ? 7 : 6 }}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                                <td colspan="{{ $unit === 'apotek' ? 9 : 8 }}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -690,6 +743,8 @@
                 id: {{ $alarm->id }},
                 kode_permintaan: @json($alarm->kode_permintaan),
                 no_rawat: @json($alarm->no_rawat),
+                nama_pasien: @json($alarm->nama_pasien ?? '-'),
+                jenis_rawat: @json($alarm->jenis_rawat ?? '-'),
                 waktu_terdeteksi: @json($alarm->waktu_terdeteksi?->toIso8601String()),
                 jam: @json($alarm->waktu_terdeteksi?->format('H:i:s')),
                 keterangan: ''
@@ -920,7 +975,7 @@
 
             try {
                 const notif = new Notification(`🚨 Permintaan Baru [${item.kode_permintaan}]`, {
-                    body: `No. Rawat: ${item.no_rawat}\nUnit: ${UNIT.toUpperCase()}\nKlik untuk membuka portal alarm.`,
+                    body: `Pasien: ${item.nama_pasien || '-'} (${item.jenis_rawat || '-'})\nNo. Rawat: ${item.no_rawat}\nUnit: ${UNIT.toUpperCase()}`,
                     icon: '{{ asset("favicon.ico") }}',
                     tag: 'alarm-' + item.id,
                     requireInteraction: true
@@ -938,6 +993,14 @@
         // Bind Notification Button
         document.getElementById('btn-toggle-notif').addEventListener('click', requestNotificationPermission);
         updateNotifButtonState();
+
+        function renderJenisRawatBadge(jenisRawat) {
+            const label = jenisRawat || '-';
+            const cls = label === 'Ralan'
+                ? 'badge-rawat-ralan'
+                : (label === 'Ranap' ? 'badge-rawat-ranap' : 'badge-rawat-default');
+            return `<span class="badge-jenis-rawat ${cls}">${escapeHtml(label)}</span>`;
+        }
 
         // Render Main Page Active Alarms List
         function renderMainActiveList() {
@@ -971,7 +1034,9 @@
                             <div class="alarm-card-header">
                                 <span class="alarm-code">${escapeHtml(alarm.kode_permintaan)}</span>
                                 <span class="alarm-badge-rawat">No. Rawat: ${escapeHtml(alarm.no_rawat)}</span>
+                                ${renderJenisRawatBadge(alarm.jenis_rawat)}
                             </div>
+                            <div class="alarm-patient">${escapeHtml(alarm.nama_pasien || '-')}</div>
                             <div class="alarm-time">
                                 🕒 Masuk: ${escapeHtml(alarm.jam || 'Hari ini')}
                             </div>
@@ -998,7 +1063,7 @@
             if (historyList.length === 0) {
                 tbody.innerHTML = `
                     <tr id="history-empty-row">
-                        <td colspan="${UNIT === 'apotek' ? 7 : 6}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
+                        <td colspan="${UNIT === 'apotek' ? 9 : 8}" style="text-align: center; color: var(--text-muted); padding: 24px;">Belum ada riwayat permintaan hari ini.</td>
                     </tr>
                 `;
                 return;
@@ -1019,6 +1084,8 @@
                         <td>${index + 1}</td>
                         <td style="font-family: monospace; font-weight: 600;">${escapeHtml(log.kode_permintaan)}</td>
                         <td>${escapeHtml(log.no_rawat)}</td>
+                        <td style="font-weight: 600;">${escapeHtml(log.nama_pasien || '-')}</td>
+                        <td>${renderJenisRawatBadge(log.jenis_rawat)}</td>
                         <td>${escapeHtml(log.waktu_masuk)}</td>
                         <td>${escapeHtml(log.waktu_selesai)}</td>
                         <td>${statusBadge}</td>
@@ -1815,9 +1882,9 @@
             const historyRow = document.getElementById(`history-row-${id}`);
             if (historyRow) {
                 const cells = historyRow.getElementsByTagName('td');
-                if (cells.length >= 6) {
-                    cells[4].textContent = new Date().toLocaleTimeString('id-ID', { hour12: false });
-                    cells[5].innerHTML = '<span class="badge-ack-done">✓ Selesai</span>';
+                if (cells.length >= 8) {
+                    cells[6].textContent = new Date().toLocaleTimeString('id-ID', { hour12: false });
+                    cells[7].innerHTML = '<span class="badge-ack-done">✓ Selesai</span>';
                 }
             }
 
