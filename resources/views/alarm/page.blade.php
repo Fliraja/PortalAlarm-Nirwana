@@ -1705,22 +1705,18 @@
                     targetCtx.fillText('(Belum ada item obat tercatat. Cek di Khanza.)', padX + contentWidth / 2, y);
                     y += 30;
                 } else {
-                    const noColW = Math.round(6 * pxPerMm);
-                    const qtyColReserve = Math.round(20 * pxPerMm);
+                    const noColW = Math.round(7.5 * pxPerMm);
+                    const qtyColReserve = Math.round(19 * pxPerMm);
                     const nameX = padX + noColW;
                     const nameMaxW = contentWidth - noColW - qtyColReserve;
-
-                    targetCtx.font = `700 20px ${fontFamily}`;
-                    targetCtx.textAlign = 'left';
-                    targetCtx.fillText('R/', padX, y);
-                    y += 26;
+                    const aturanMaxW = contentWidth - noColW;
 
                     items.forEach((item) => {
                         const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
 
-                        targetCtx.font = `400 20px ${fontFamily}`;
+                        targetCtx.font = `700 20px ${fontFamily}`;
                         targetCtx.textAlign = 'left';
-                        targetCtx.fillText(String(item.no), padX, y);
+                        targetCtx.fillText('R/', padX, y);
 
                         targetCtx.font = `600 20px ${fontFamily}`;
                         targetCtx.textAlign = 'right';
@@ -1733,7 +1729,17 @@
                             targetCtx.fillText(line, nameX, y);
                             y += 25;
                         });
-                        y += 4;
+
+                        if (item.aturan_pakai) {
+                            targetCtx.font = `400 18px ${fontFamily}`;
+                            const aturanLines = wrapCanvasText(targetCtx, item.aturan_pakai, aturanMaxW);
+                            aturanLines.forEach((line) => {
+                                targetCtx.fillText(line, nameX, y);
+                                y += 22;
+                            });
+                        }
+
+                        y += 6;
                     });
                 }
 
@@ -2038,17 +2044,21 @@
                 line('(Belum ada item obat tercatat. Cek di Khanza.)');
                 push([0x1B, 0x61, 0x00]);
             } else {
-                line('R/');
                 items.forEach((item) => {
-                    const noPrefix = String(item.no).padEnd(3, ' ');
+                    const rPrefix = 'R/ ';
                     const qtyText = item.kode_sat ? `${item.jml_formatted} ${item.kode_sat}` : `${item.jml_formatted}`;
                     const qtyCol = Math.max(qtyText.length + 1, 12);
-                    const nameCol = Math.max(12, cols - 3 - qtyCol);
+                    const nameCol = Math.max(12, cols - rPrefix.length - qtyCol);
                     const nameLines = wrapPlainText(item.nama_brng, nameCol);
 
-                    line(noPrefix + nameLines[0].padEnd(nameCol, ' ') + qtyText.padStart(qtyCol, ' '));
+                    line(rPrefix + nameLines[0].padEnd(nameCol, ' ') + qtyText.padStart(qtyCol, ' '));
                     for (let i = 1; i < nameLines.length; i++) {
                         line('   ' + nameLines[i]);
+                    }
+                    if (item.aturan_pakai) {
+                        wrapPlainText(item.aturan_pakai, cols - 3).forEach((al) => {
+                            line('   ' + al);
+                        });
                     }
                 });
             }

@@ -124,12 +124,17 @@ class ResepPrintController extends Controller
                 'db.nama_brng',
                 'rd.jml',
                 'db.kode_sat',
+                'rd.aturan_pakai',
             ])
             ->get();
 
         $racikan = DB::connection('khanza')
             ->table('resep_dokter_racikan_detail as rdrd')
             ->join('databarang as db', 'db.kode_brng', '=', 'rdrd.kode_brng')
+            ->leftJoin('resep_dokter_racikan as rdr', function ($join) {
+                $join->on('rdr.no_resep', '=', 'rdrd.no_resep')
+                    ->on('rdr.no_racik', '=', 'rdrd.no_racik');
+            })
             ->where('rdrd.no_resep', $noResep)
             ->orderBy('rdrd.no_racik', 'asc')
             ->select([
@@ -138,15 +143,22 @@ class ResepPrintController extends Controller
                 'db.nama_brng',
                 'rdrd.jml',
                 'db.kode_sat',
+                'rdr.aturan_pakai',
             ])
             ->get();
 
         $items = $nonRacikan->concat($racikan)->values()->map(function ($item, int $index) {
+            $aturan = trim((string) ($item->aturan_pakai ?? ''));
+            if ($aturan === '-') {
+                $aturan = '';
+            }
+
             return [
                 'no' => $index + 1,
                 'nama_brng' => (string) $item->nama_brng,
                 'jml_formatted' => $this->formatJumlah((float) $item->jml),
                 'kode_sat' => trim((string) ($item->kode_sat ?? '')),
+                'aturan_pakai' => $aturan,
             ];
         });
 
