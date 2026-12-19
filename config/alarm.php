@@ -8,6 +8,7 @@ return [
             'key_column' => 'noorder',
             'date_column' => 'tgl_permintaan',
             'time_column' => 'jam_permintaan',
+            'doctor_column' => 'dokter_perujuk',
             'info_column' => 'informasi_tambahan',
         ],
         'radiologi' => [
@@ -16,6 +17,7 @@ return [
             'key_column' => 'noorder',
             'date_column' => 'tgl_permintaan',
             'time_column' => 'jam_permintaan',
+            'doctor_column' => 'dokter_perujuk',
             'info_column' => 'informasi_tambahan',
         ],
         'apotek' => [
@@ -24,6 +26,7 @@ return [
             'key_column' => 'no_resep',
             'date_column' => 'tgl_peresepan',
             'time_column' => 'jam_peresepan',
+            'doctor_column' => 'kd_dokter',
             'info_column' => 'status',
         ],
     ],

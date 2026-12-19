@@ -25,12 +25,17 @@ class AlarmApiController extends Controller
         $keyColumn = $unitConfig['key_column'];
         $dateColumn = $unitConfig['date_column'];
         $timeColumn = $unitConfig['time_column'] ?? null;
+        $doctorColumn = $unitConfig['doctor_column'] ?? null;
         $infoColumn = $unitConfig['info_column'] ?? null;
 
         // 1 & 2. Deteksi anti-join dan catat baris baru ke alarm_log
         AlarmLog::detectUnrecorded($unit);
 
         $now = Carbon::now();
+
+        $doctorSelect = $doctorColumn
+            ? DB::raw("COALESCE(NULLIF(d.nm_dokter, ''), NULLIF(drp.nm_dokter, ''), '-') as nama_dokter")
+            : DB::raw("COALESCE(NULLIF(drp.nm_dokter, ''), '-') as nama_dokter");
 
         // 3. Ambil seluruh alarm aktif (waktu_ack IS NULL) untuk unit ini
         $selectCols = [
@@ -39,6 +44,7 @@ class AlarmApiController extends Controller
             'a.no_rawat',
             'a.waktu_terdeteksi',
             DB::raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
+            $doctorSelect,
             DB::raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
         ];
 
@@ -54,14 +60,21 @@ class AlarmApiController extends Controller
             $selectCols[] = DB::raw("'' as jam");
         }
 
-        $active = DB::connection('khanza')
+        $activeQuery = DB::connection('khanza')
             ->table('alarm_log as a')
             ->leftJoin($sourceTable . ' as p', 'p.' . $keyColumn, '=', 'a.kode_permintaan')
             ->leftJoin('reg_periksa as rp', 'rp.no_rawat', '=', 'a.no_rawat')
             ->leftJoin('pasien as ps', 'ps.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->leftJoin('dokter as drp', 'drp.kd_dokter', '=', 'rp.kd_dokter')
             ->where('a.jenis', $unit)
             ->whereNull('a.waktu_ack')
-            ->orderBy('a.waktu_terdeteksi', 'asc')
+            ->orderBy('a.waktu_terdeteksi', 'asc');
+
+        if ($doctorColumn) {
+            $activeQuery->leftJoin('dokter as d', 'd.kd_dokter', '=', 'p.' . $doctorColumn);
+        }
+
+        $active = $activeQuery
             ->select($selectCols)
             ->get()
             ->map(function ($row) {

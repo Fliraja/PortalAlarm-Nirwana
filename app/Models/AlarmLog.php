@@ -105,6 +105,7 @@ class AlarmLog extends Model
         $keyColumn = $unitConfig['key_column'];
         $dateColumn = $unitConfig['date_column'];
         $timeColumn = $unitConfig['time_column'] ?? null;
+        $doctorColumn = $unitConfig['doctor_column'] ?? null;
 
         $db = \Illuminate\Support\Facades\DB::connection('khanza');
 
@@ -115,12 +116,21 @@ class AlarmLog extends Model
             })
             ->leftJoin('reg_periksa as rp', 'rp.no_rawat', '=', 'p.no_rawat')
             ->leftJoin('pasien as ps', 'ps.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->leftJoin('dokter as drp', 'drp.kd_dokter', '=', 'rp.kd_dokter')
             ->where('p.' . $dateColumn, $date);
+
+        if ($doctorColumn) {
+            $query->leftJoin('dokter as d', 'd.kd_dokter', '=', 'p.' . $doctorColumn);
+        }
 
         if ($timeColumn) {
             $query->orderByDesc('p.' . $timeColumn);
         }
         $query->orderByDesc('p.' . $keyColumn);
+
+        $doctorSelect = $doctorColumn
+            ? $db->raw("COALESCE(NULLIF(d.nm_dokter, ''), NULLIF(drp.nm_dokter, ''), '-') as nama_dokter")
+            : $db->raw("COALESCE(NULLIF(drp.nm_dokter, ''), '-') as nama_dokter");
 
         return $query
             ->limit($limit)
@@ -132,6 +142,7 @@ class AlarmLog extends Model
                 'a.waktu_ack',
                 $timeColumn ? $db->raw('p.' . $timeColumn . ' as jam_sumber') : $db->raw('NULL as jam_sumber'),
                 $db->raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
+                $doctorSelect,
                 $db->raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
             ])
             ->get()
@@ -153,6 +164,7 @@ class AlarmLog extends Model
                     'kode_permintaan' => (string) $row->kode_permintaan,
                     'no_rawat' => (string) $row->no_rawat,
                     'nama_pasien' => (string) ($row->nama_pasien ?? '-'),
+                    'nama_dokter' => (string) ($row->nama_dokter ?? '-'),
                     'jenis_rawat' => self::formatJenisRawat($row->raw_jenis_rawat),
                     'waktu_masuk' => $waktuMasuk,
                     'waktu_selesai' => $isAck ? \Carbon\Carbon::parse($row->waktu_ack)->format('H:i:s') : '-',

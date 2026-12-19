@@ -22,6 +22,7 @@ class AlarmPageController extends Controller
         $unitConfig = $units[$unit];
         $sourceTable = $unitConfig['source_table'];
         $keyColumn = $unitConfig['key_column'];
+        $doctorColumn = $unitConfig['doctor_column'] ?? null;
         $pollInterval = config('alarm.poll_interval_ms', 5000);
 
         $today = Carbon::today()->toDateString();
@@ -41,14 +42,25 @@ class AlarmPageController extends Controller
         // Deteksi order baru hari ini sebelum render halaman awal
         AlarmLog::detectUnrecorded($unit);
 
-        $activeAlarms = DB::connection('khanza')
+        $activeQuery = DB::connection('khanza')
             ->table('alarm_log as a')
             ->leftJoin($sourceTable . ' as p', 'p.' . $keyColumn, '=', 'a.kode_permintaan')
             ->leftJoin('reg_periksa as rp', 'rp.no_rawat', '=', 'a.no_rawat')
             ->leftJoin('pasien as ps', 'ps.no_rkm_medis', '=', 'rp.no_rkm_medis')
+            ->leftJoin('dokter as drp', 'drp.kd_dokter', '=', 'rp.kd_dokter')
             ->where('a.jenis', $unit)
             ->whereNull('a.waktu_ack')
-            ->orderBy('a.waktu_terdeteksi', 'asc')
+            ->orderBy('a.waktu_terdeteksi', 'asc');
+
+        if ($doctorColumn) {
+            $activeQuery->leftJoin('dokter as d', 'd.kd_dokter', '=', 'p.' . $doctorColumn);
+        }
+
+        $doctorSelect = $doctorColumn
+            ? DB::raw("COALESCE(NULLIF(d.nm_dokter, ''), NULLIF(drp.nm_dokter, ''), '-') as nama_dokter")
+            : DB::raw("COALESCE(NULLIF(drp.nm_dokter, ''), '-') as nama_dokter");
+
+        $activeAlarms = $activeQuery
             ->select([
                 'a.id',
                 'a.kode_permintaan',
@@ -56,6 +68,7 @@ class AlarmPageController extends Controller
                 'a.waktu_terdeteksi',
                 'a.waktu_ack',
                 DB::raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
+                $doctorSelect,
                 DB::raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
             ])
             ->get()
