@@ -159,13 +159,19 @@
         }
 
         .col-no {
-            width: 5.5mm;
+            width: 7mm;
             white-space: nowrap;
+            font-weight: 700;
         }
 
         .col-name {
             padding-right: 4px;
             word-break: break-word;
+        }
+
+        .item-aturan {
+            font-size: 9.5px;
+            margin-top: 1px;
         }
 
         .col-qty {
@@ -296,15 +302,15 @@
 
             <table class="items-table" aria-label="Daftar Obat">
                 <tbody>
-                    @if($items->isNotEmpty())
-                        <tr>
-                            <td colspan="3" class="col-no" style="font-weight: 700; padding-bottom: 2px;">R/</td>
-                        </tr>
-                    @endif
                     @forelse($items as $item)
                         <tr>
-                            <td class="col-no">{{ $item['no'] }}</td>
-                            <td class="col-name">{{ $item['nama_brng'] }}</td>
+                            <td class="col-no">R/</td>
+                            <td class="col-name">
+                                <div>{{ $item['nama_brng'] }}</div>
+                                @if(! empty($item['aturan_pakai']))
+                                    <div class="item-aturan">{{ $item['aturan_pakai'] }}</div>
+                                @endif
+                            </td>
                             <td class="col-qty">{{ $item['jml_formatted'] }}{{ $item['kode_sat'] !== '' ? ' ' . $item['kode_sat'] : '' }}</td>
                         </tr>
                     @empty

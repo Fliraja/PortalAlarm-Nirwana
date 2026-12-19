@@ -43,12 +43,21 @@ class ResepPrintTest extends TestCase
             ->assertSee($sample->nm_pasien)
             ->assertSee($sample->no_rkm_medis)
             ->assertSee($sample->nama_brng)
+            ->assertSee('<td class="col-no">R/</td>', false)
             ->assertSee('tte-qr-slot')
             ->assertDontSee('No. Rawat')
             ->assertDontSee('No. Resep')
             ->assertDontSee('TOTAL :')
             ->assertDontSee('Rp ')
             ->assertDontSee('PETUGAS');
+
+        $this->getJson('/apotek/resep/' . rawurlencode($sample->no_resep) . '/data')
+            ->assertStatus(200)
+            ->assertJsonStructure([
+                'items' => [
+                    ['nama_brng', 'jml_formatted', 'kode_sat', 'aturan_pakai'],
+                ],
+            ]);
 
         if (! empty($sample->nm_dokter)) {
             $response->assertSee($sample->nm_dokter);
