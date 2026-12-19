@@ -402,6 +402,12 @@
             margin-top: 2px;
         }
 
+        .alarm-doctor {
+            font-size: 0.84rem;
+            font-weight: 500;
+            color: var(--secondary);
+        }
+
         .badge-jenis-rawat {
             display: inline-flex;
             align-items: center;
@@ -706,6 +712,7 @@
                                 <span class="badge-jenis-rawat {{ $rawatClass }}">{{ $alarm->jenis_rawat ?? '-' }}</span>
                             </div>
                             <div class="alarm-patient">{{ $alarm->nama_pasien ?? '-' }}</div>
+                            <div class="alarm-doctor">Dokter: {{ $alarm->nama_dokter ?? '-' }}</div>
                             <div class="alarm-time">
                                 🕒 Masuk: {{ $alarm->waktu_terdeteksi?->format('H:i:s') }} ({{ $alarm->waktu_terdeteksi?->diffForHumans() }})
                             </div>
@@ -764,7 +771,7 @@
                         type="search"
                         id="history-search-input"
                         class="history-search-input"
-                        placeholder="Cari pasien, No. Rawat, kode..."
+                        placeholder="Cari pasien, dokter, kode..."
                         aria-label="Cari riwayat permintaan"
                     >
                 </div>
@@ -776,8 +783,8 @@
                         <tr>
                             <th>No</th>
                             <th>Kode Permintaan</th>
-                            <th>No. Rawat</th>
                             <th>Nama Pasien</th>
+                            <th>Dokter</th>
                             <th>Jenis Rawat</th>
                             <th>Waktu Masuk</th>
                             <th>Waktu Selesai</th>
@@ -800,8 +807,8 @@
                             <tr id="{{ $rowDomId }}">
                                 <td>{{ $index + 1 }}</td>
                                 <td style="font-family: monospace; font-weight: 600;">{{ $log['kode_permintaan'] }}</td>
-                                <td>{{ $log['no_rawat'] }}</td>
                                 <td style="font-weight: 600;">{{ $log['nama_pasien'] ?? '-' }}</td>
+                                <td>{{ $log['nama_dokter'] ?? '-' }}</td>
                                 <td><span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log['jenis_rawat'] ?? '-' }}</span></td>
                                 <td>{{ $log['waktu_masuk'] ?? '-' }}</td>
                                 <td>{{ $log['waktu_selesai'] ?? '-' }}</td>
@@ -881,6 +888,7 @@
                 kode_permintaan: @json($alarm->kode_permintaan),
                 no_rawat: @json($alarm->no_rawat),
                 nama_pasien: @json($alarm->nama_pasien ?? '-'),
+                nama_dokter: @json($alarm->nama_dokter ?? '-'),
                 jenis_rawat: @json($alarm->jenis_rawat ?? '-'),
                 waktu_terdeteksi: @json($alarm->waktu_terdeteksi?->toIso8601String()),
                 jam: @json($alarm->waktu_terdeteksi?->format('H:i:s')),
@@ -1112,7 +1120,7 @@
 
             try {
                 const notif = new Notification(`🚨 Permintaan Baru [${item.kode_permintaan}]`, {
-                    body: `Pasien: ${item.nama_pasien || '-'} (${item.jenis_rawat || '-'})\nNo. Rawat: ${item.no_rawat}\nUnit: ${UNIT.toUpperCase()}`,
+                    body: `Pasien: ${item.nama_pasien || '-'} (${item.jenis_rawat || '-'})\nDokter: ${item.nama_dokter || '-'}\nNo. Rawat: ${item.no_rawat}`,
                     icon: '{{ asset("favicon.ico") }}',
                     tag: 'alarm-' + item.id,
                     requireInteraction: true
@@ -1174,6 +1182,7 @@
                                 ${renderJenisRawatBadge(alarm.jenis_rawat)}
                             </div>
                             <div class="alarm-patient">${escapeHtml(alarm.nama_pasien || '-')}</div>
+                            <div class="alarm-doctor">Dokter: ${escapeHtml(alarm.nama_dokter || '-')}</div>
                             <div class="alarm-time">
                                 🕒 Masuk: ${escapeHtml(alarm.jam || 'Hari ini')}
                             </div>
@@ -1249,6 +1258,7 @@
                         item.kode_permintaan,
                         item.no_rawat,
                         item.nama_pasien,
+                        item.nama_dokter,
                         item.jenis_rawat
                     ].join(' ').toLowerCase();
                     return haystack.includes(keyword);
@@ -1283,8 +1293,8 @@
                     <tr id="${rowDomId}">
                         <td>${index + 1}</td>
                         <td style="font-family: monospace; font-weight: 600;">${escapeHtml(log.kode_permintaan)}</td>
-                        <td>${escapeHtml(log.no_rawat)}</td>
                         <td style="font-weight: 600;">${escapeHtml(log.nama_pasien || '-')}</td>
+                        <td>${escapeHtml(log.nama_dokter || '-')}</td>
                         <td>${renderJenisRawatBadge(log.jenis_rawat)}</td>
                         <td>${escapeHtml(log.waktu_masuk)}</td>
                         <td>${escapeHtml(log.waktu_selesai)}</td>

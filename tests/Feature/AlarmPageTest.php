@@ -22,8 +22,10 @@ class AlarmPageTest extends TestCase
         $response->assertStatus(200)
             ->assertSee('Lab')
             ->assertSee('Monitoring')
-            ->assertSee('Nama Pasien')
-            ->assertSee('Jenis Rawat');
+            ->assertSee('<th>Nama Pasien</th>', false)
+            ->assertSee('<th>Dokter</th>', false)
+            ->assertSee('<th>Jenis Rawat</th>', false)
+            ->assertDontSee('<th>No. Rawat</th>', false);
     }
 
     public function test_radiologi_page_returns_ok(): void
@@ -31,8 +33,10 @@ class AlarmPageTest extends TestCase
         $response = $this->get('/radiologi');
         $response->assertStatus(200)
             ->assertSee('Radiologi')
-            ->assertSee('Nama Pasien')
-            ->assertSee('Jenis Rawat');
+            ->assertSee('<th>Nama Pasien</th>', false)
+            ->assertSee('<th>Dokter</th>', false)
+            ->assertSee('<th>Jenis Rawat</th>', false)
+            ->assertDontSee('<th>No. Rawat</th>', false);
     }
 
     public function test_apotek_page_returns_ok(): void
@@ -40,8 +44,10 @@ class AlarmPageTest extends TestCase
         $response = $this->get('/apotek');
         $response->assertStatus(200)
             ->assertSee('Apotek')
-            ->assertSee('Nama Pasien')
-            ->assertSee('Jenis Rawat')
+            ->assertSee('<th>Nama Pasien</th>', false)
+            ->assertSee('<th>Dokter</th>', false)
+            ->assertSee('<th>Jenis Rawat</th>', false)
+            ->assertDontSee('<th>No. Rawat</th>', false)
             ->assertSee('id="history-date-input"', false)
             ->assertSee('id="history-search-input"', false);
     }
