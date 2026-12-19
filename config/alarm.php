@@ -35,5 +35,7 @@ return [
         'paper_width_mm' => (int) env('APOTEK_PRINTER_WIDTH_MM', 80),
         'certificate_path' => env('QZ_CERTIFICATE_PATH', storage_path('app/qz/digital-certificate.txt')),
         'private_key_path' => env('QZ_PRIVATE_KEY_PATH', storage_path('app/qz/private-key.pem')),
+        'tte_qr_enabled' => filter_var(env('APOTEK_TTE_QR_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'tte_qr_base_url' => rtrim((string) env('APOTEK_TTE_QR_URL', 'https://tte.rsunirwana.id/v/'), '/') . '/',
     ],
 ];

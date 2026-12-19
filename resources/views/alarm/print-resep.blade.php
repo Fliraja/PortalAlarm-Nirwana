@@ -199,10 +199,18 @@
         }
 
         .tte-qr-slot {
-            min-height: 20mm;
+            min-height: 22mm;
+            padding: 2px 0;
             display: flex;
             align-items: center;
             justify-content: center;
+        }
+
+        .tte-qr-img {
+            width: 23mm;
+            height: 23mm;
+            display: block;
+            image-rendering: pixelated;
         }
 
         .signature-doctor {
@@ -314,7 +322,9 @@
                          data-no-resep="{{ $resep->no_resep }}"
                          data-kd-dokter="{{ $resep->kd_dokter }}"
                          aria-label="Ruang tanda tangan elektronik dokter">
-                        {{-- Tahap 2: render QR/barcode TTE dokter di sini --}}
+                        @if(! empty($tteQr['data_uri']))
+                            <img id="tte-qr-img" class="tte-qr-img" src="{{ $tteQr['data_uri'] }}" alt="QR TTE Dokter">
+                        @endif
                     </div>
                     <div class="signature-doctor">{{ $resep->pemberi_resep }}</div>
                 </div>
@@ -335,11 +345,22 @@
                 }
 
                 window.addEventListener('load', function () {
-                    const logo = document.getElementById('kop-logo-img');
-                    if (logo && !logo.complete) {
-                        logo.addEventListener('load', triggerPrint, { once: true });
-                        logo.addEventListener('error', triggerPrint, { once: true });
-                        setTimeout(triggerPrint, 600);
+                    const imgs = [
+                        document.getElementById('kop-logo-img'),
+                        document.getElementById('tte-qr-img')
+                    ].filter((el) => el && !el.complete);
+
+                    if (imgs.length > 0) {
+                        let remaining = imgs.length;
+                        const onDone = () => {
+                            remaining -= 1;
+                            if (remaining <= 0) triggerPrint();
+                        };
+                        imgs.forEach((img) => {
+                            img.addEventListener('load', onDone, { once: true });
+                            img.addEventListener('error', onDone, { once: true });
+                        });
+                        setTimeout(triggerPrint, 800);
                         return;
                     }
                     triggerPrint();

@@ -1586,7 +1586,10 @@
             canvas.height = 2400; // sementara untuk ukur tinggi aktual
             const ctx = canvas.getContext('2d');
 
-            const logoImg = await loadCanvasImage(data.kop && data.kop.logo_data_uri);
+            const [logoImg, qrImg] = await Promise.all([
+                loadCanvasImage(data.kop && data.kop.logo_data_uri),
+                loadCanvasImage(data.tte_qr_data_uri),
+            ]);
             const fontFamily = 'Tahoma, Arial, Helvetica, sans-serif';
 
             // Pre-layout helper: ukur dulu lalu gambar ulang di canvas ukuran pas
@@ -1745,8 +1748,19 @@
                 targetCtx.fillText(`${kabupaten}, ${data.tanggal_resep}`, sigCenterX, y);
                 y += 24;
 
-                // Ruang kosong 20mm untuk QR/barcode TTE tahap 2
-                y += Math.round(20 * pxPerMm);
+                // Gambar QR TTE 24mm tajam (tanpa smoothing) atau ruang kosong 20mm bila nonaktif
+                if (qrImg && qrImg.width > 0 && qrImg.height > 0) {
+                    const qrSizePx = Math.round(24 * pxPerMm);
+                    const qrX = Math.round(sigCenterX - qrSizePx / 2);
+                    y += Math.round(1.5 * pxPerMm);
+                    const prevSmoothing = targetCtx.imageSmoothingEnabled;
+                    targetCtx.imageSmoothingEnabled = false;
+                    targetCtx.drawImage(qrImg, qrX, y, qrSizePx, qrSizePx);
+                    targetCtx.imageSmoothingEnabled = prevSmoothing;
+                    y += qrSizePx + Math.round(1.5 * pxPerMm);
+                } else {
+                    y += Math.round(20 * pxPerMm);
+                }
 
                 targetCtx.font = `700 20px ${fontFamily}`;
                 const docLines = wrapCanvasText(targetCtx, data.resep.pemberi_resep, sigWidth);
@@ -1918,6 +1932,48 @@
             return btoa(binary);
         }
 
+        // Konversi gambar Data URI (misal QR TTE) ke byte raster ESC/POS GS v 0
+        async function imageDataUriToEscPosRaster(dataUri, targetPx) {
+            const img = await loadCanvasImage(dataUri);
+            if (!img || !img.width || !img.height) return [];
+
+            const width = Math.ceil(targetPx / 8) * 8;
+            const height = width;
+            const c = document.createElement('canvas');
+            c.width = width;
+            c.height = height;
+            const cctx = c.getContext('2d');
+            cctx.fillStyle = '#ffffff';
+            cctx.fillRect(0, 0, width, height);
+            cctx.imageSmoothingEnabled = false;
+            cctx.drawImage(img, 0, 0, width, height);
+
+            const pixels = cctx.getImageData(0, 0, width, height).data;
+            const widthBytes = width / 8;
+            const bytes = [
+                0x1D, 0x76, 0x30, 0x00,
+                widthBytes & 0xFF, (widthBytes >> 8) & 0xFF,
+                height & 0xFF, (height >> 8) & 0xFF,
+            ];
+
+            for (let y = 0; y < height; y++) {
+                for (let xb = 0; xb < widthBytes; xb++) {
+                    let b = 0;
+                    for (let bit = 0; bit < 8; bit++) {
+                        const x = xb * 8 + bit;
+                        const idx = (y * width + x) * 4;
+                        const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+                        if (lum < 185) {
+                            b |= (0x80 >> bit);
+                        }
+                    }
+                    bytes.push(b);
+                }
+            }
+
+            return bytes;
+        }
+
         // Bangun perintah Raw ESC/POS 80mm (48 kolom Font A) untuk cetak instan < 0.5 detik
         async function buildEscPosReceiptBase64(data) {
             const cols = 48;
@@ -2011,12 +2067,22 @@
             const kabupaten = (data.kop && data.kop.kabupaten) ? data.kop.kabupaten : 'Banjarbaru';
             line(centerInSig(`${kabupaten}, ${data.tanggal_resep}`));
 
-            // Ruang kosong ~20mm untuk QR TTE tahap 2
-            line('');
-            line('');
-            line('');
-            line('');
-            line('');
+            // QR TTE raster (168px) atau ruang kosong 5 baris
+            const qrRasterBytes = data.tte_qr_data_uri
+                ? await imageDataUriToEscPosRaster(data.tte_qr_data_uri, 168)
+                : [];
+            if (qrRasterBytes.length > 0) {
+                push([0x1B, 0x61, 0x02]); // Right align blok QR
+                push(qrRasterBytes);
+                line('');
+                push([0x1B, 0x61, 0x00]); // Kembali left align
+            } else {
+                line('');
+                line('');
+                line('');
+                line('');
+                line('');
+            }
 
             push([0x1B, 0x45, 0x01]); // Bold ON nama dokter
             wrapPlainText(data.resep.pemberi_resep, sigBlockWidth).forEach((l) => line(centerInSig(l)));
