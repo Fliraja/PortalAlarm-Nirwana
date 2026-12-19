@@ -141,6 +141,12 @@
         }
 
         .tte-qr-slot {
+            min-height: 22mm;
+            padding: 3px 0;
+        }
+
+        .tte-qr-img {
+            width: 22mm;
             height: 22mm;
         }
 
@@ -220,7 +226,9 @@
             <td class="signature-cell">
                 <div>{{ $kop['kabupaten'] }}, {{ $tanggalResep }}</div>
                 <div class="tte-qr-slot" data-no-resep="{{ $resep->no_resep }}" data-kd-dokter="{{ $resep->kd_dokter }}">
-                    {{-- Tahap 2: render QR/barcode TTE dokter di sini --}}
+                    @if(! empty($tteQr['data_uri']))
+                        <img class="tte-qr-img" src="{{ $tteQr['data_uri'] }}" alt="QR TTE Dokter">
+                    @endif
                 </div>
                 <div class="signature-doctor">{{ $resep->pemberi_resep }}</div>
             </td>

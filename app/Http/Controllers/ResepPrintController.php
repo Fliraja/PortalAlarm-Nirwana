@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ResepTteQrService;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\DB;
 
 class ResepPrintController extends Controller
 {
+    public function __construct(private ResepTteQrService $tteQrService) {}
+
     public function show(Request $request, string $noResep): View
     {
         $payload = $this->fetchResepPayload($noResep);
@@ -24,6 +27,7 @@ class ResepPrintController extends Controller
             'resep' => $payload['resep'],
             'items' => $payload['items'],
             'tanggalResep' => $payload['tanggalResep'],
+            'tteQr' => $payload['tteQr'],
             'autoprint' => ! $qzMode && $request->query('autoprint') !== '0',
             'qzMode' => $qzMode,
         ]);
@@ -44,6 +48,7 @@ class ResepPrintController extends Controller
             ],
             'items' => $payload['items']->values()->all(),
             'tanggal_resep' => $payload['tanggalResep'],
+            'tte_qr_data_uri' => $payload['tteQr']['data_uri'] ?? null,
         ]);
     }
 
@@ -56,6 +61,7 @@ class ResepPrintController extends Controller
             'resep' => $payload['resep'],
             'items' => $payload['items'],
             'tanggalResep' => $payload['tanggalResep'],
+            'tteQr' => $payload['tteQr'],
         ])->render();
 
         $options = new Options();
@@ -81,7 +87,7 @@ class ResepPrintController extends Controller
     }
 
     /**
-     * @return array{kop: array<string, string|null>, resep: object, items: \Illuminate\Support\Collection<int, array<string, mixed>>, tanggalResep: string}
+     * @return array{kop: array<string, string|null>, resep: object, items: \Illuminate\Support\Collection<int, array<string, mixed>>, tanggalResep: string, tteQr: array{data_uri: string, token: string, url: string}|null}
      */
     private function fetchResepPayload(string $noResep): array
     {
@@ -94,6 +100,7 @@ class ResepPrintController extends Controller
             ->where('ro.no_resep', $noResep)
             ->select([
                 'ro.no_resep',
+                'ro.no_rawat',
                 'ro.tgl_peresepan',
                 'ro.jam_peresepan',
                 'p.nm_pasien',
@@ -113,6 +120,7 @@ class ResepPrintController extends Controller
             ->join('databarang as db', 'db.kode_brng', '=', 'rd.kode_brng')
             ->where('rd.no_resep', $noResep)
             ->select([
+                'rd.kode_brng',
                 'db.nama_brng',
                 'rd.jml',
                 'db.kode_sat',
@@ -125,6 +133,8 @@ class ResepPrintController extends Controller
             ->where('rdrd.no_resep', $noResep)
             ->orderBy('rdrd.no_racik', 'asc')
             ->select([
+                'rdrd.no_racik',
+                'rdrd.kode_brng',
                 'db.nama_brng',
                 'rdrd.jml',
                 'db.kode_sat',
@@ -141,6 +151,7 @@ class ResepPrintController extends Controller
         });
 
         $kop = $this->getHospitalKop();
+        $tteQr = $this->tteQrService->untukResep($resep, $nonRacikan, $racikan);
 
         $tanggalResep = (! empty($resep->tgl_peresepan) && $resep->tgl_peresepan !== '0000-00-00')
             ? $resep->tgl_peresepan
@@ -151,6 +162,7 @@ class ResepPrintController extends Controller
             'resep' => $resep,
             'items' => $items,
             'tanggalResep' => $tanggalResep,
+            'tteQr' => $tteQr,
         ];
     }
 
