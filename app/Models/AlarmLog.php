@@ -15,11 +15,15 @@ class AlarmLog extends Model
         'jenis',
         'kode_permintaan',
         'no_rawat',
+        'item_count',
+        'revisi_count',
         'waktu_terdeteksi',
         'waktu_ack',
     ];
 
     protected $casts = [
+        'item_count' => 'integer',
+        'revisi_count' => 'integer',
         'waktu_terdeteksi' => 'datetime',
         'waktu_ack' => 'datetime',
     ];
@@ -57,18 +61,31 @@ class AlarmLog extends Model
 
         $today = \Carbon\Carbon::today()->toDateString();
         $now = \Carbon\Carbon::now();
+        $db = \Illuminate\Support\Facades\DB::connection('khanza');
 
-        $unrecorded = \Illuminate\Support\Facades\DB::connection('khanza')
-            ->table($sourceTable . ' as p')
+        $unrecordedQuery = $db->table($sourceTable . ' as p')
             ->leftJoin('alarm_log as a', function ($join) use ($unit, $keyColumn) {
                 $join->on('a.kode_permintaan', '=', 'p.' . $keyColumn)
                     ->where('a.jenis', '=', $unit);
             })
             ->where('p.' . $dateColumn, $today)
-            ->whereNull('a.id')
-            ->select('p.' . $keyColumn . ' as kode_permintaan', 'p.no_rawat')
-            ->distinct()
-            ->get();
+            ->whereNull('a.id');
+
+        if ($unit === 'apotek') {
+            $unrecorded = $unrecordedQuery
+                ->select([
+                    $db->raw('p.' . $keyColumn . ' as kode_permintaan'),
+                    'p.no_rawat',
+                    $db->raw('((SELECT COUNT(*) FROM resep_dokter rd WHERE rd.no_resep = p.no_resep) + (SELECT COUNT(*) FROM resep_dokter_racikan rr WHERE rr.no_resep = p.no_resep)) as total_item'),
+                ])
+                ->distinct()
+                ->get();
+        } else {
+            $unrecorded = $unrecordedQuery
+                ->select('p.' . $keyColumn . ' as kode_permintaan', 'p.no_rawat')
+                ->distinct()
+                ->get();
+        }
 
         if ($unrecorded->isNotEmpty()) {
             $insertData = [];
@@ -77,13 +94,85 @@ class AlarmLog extends Model
                     'jenis' => $unit,
                     'kode_permintaan' => (string) $row->kode_permintaan,
                     'no_rawat' => (string) $row->no_rawat,
+                    'item_count' => $unit === 'apotek' ? (int) ($row->total_item ?? 0) : 0,
+                    'revisi_count' => 0,
                     'waktu_terdeteksi' => $now,
                     'waktu_ack' => null,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ];
             }
-            \Illuminate\Support\Facades\DB::connection('khanza')->table('alarm_log')->insertOrIgnore($insertData);
+            $db->table('alarm_log')->insertOrIgnore($insertData);
+        }
+
+        // Khusus apotek: deteksi penambahan obat/racikan pada no_resep hari ini yang sudah tercatat
+        if ($unit === 'apotek') {
+            self::detectApotekRevisions($today, $now);
+        }
+    }
+
+    /**
+     * Hitung total item (obat non-racikan + kelompok racikan) pada satu no_resep.
+     */
+    public static function countResepItems(string $noResep): int
+    {
+        $db = \Illuminate\Support\Facades\DB::connection('khanza');
+        $nonRacik = (int) $db->table('resep_dokter')->where('no_resep', $noResep)->count();
+        $racik = (int) $db->table('resep_dokter_racikan')->where('no_resep', $noResep)->count();
+
+        return $nonRacik + $racik;
+    }
+
+    /**
+     * Buka ulang alarm apotek bila dokter menambahkan obat/racikan ke no_resep yang sudah di-ack.
+     */
+    private static function detectApotekRevisions(string $today, \Carbon\Carbon $now): void
+    {
+        $db = \Illuminate\Support\Facades\DB::connection('khanza');
+
+        $existing = $db->table('resep_obat as p')
+            ->join('alarm_log as a', function ($join) {
+                $join->on('a.kode_permintaan', '=', 'p.no_resep')
+                    ->where('a.jenis', '=', 'apotek');
+            })
+            ->where('p.tgl_peresepan', $today)
+            ->select([
+                'a.id',
+                'a.item_count',
+                'a.revisi_count',
+                'a.waktu_ack',
+                $db->raw('((SELECT COUNT(*) FROM resep_dokter rd WHERE rd.no_resep = p.no_resep) + (SELECT COUNT(*) FROM resep_dokter_racikan rr WHERE rr.no_resep = p.no_resep)) as current_item_count'),
+            ])
+            ->get();
+
+        foreach ($existing as $row) {
+            $recorded = (int) ($row->item_count ?? 0);
+            $current = (int) ($row->current_item_count ?? 0);
+
+            if ($current <= $recorded) {
+                continue;
+            }
+
+            // Jika alarm belum di-ack, atau data lama sebelum migrasi (item_count = 0), sinkronkan tanpa re-alert palsu
+            if (is_null($row->waktu_ack) || $recorded === 0) {
+                $db->table('alarm_log')
+                    ->where('id', $row->id)
+                    ->update([
+                        'item_count' => $current,
+                        'updated_at' => $now,
+                    ]);
+                continue;
+            }
+
+            // Resep sudah pernah di-ack lalu dokter menambahkan obat/racikan baru -> bunyikan alarm lagi
+            $db->table('alarm_log')
+                ->where('id', $row->id)
+                ->update([
+                    'waktu_ack' => null,
+                    'item_count' => $current,
+                    'revisi_count' => ((int) ($row->revisi_count ?? 0)) + 1,
+                    'updated_at' => $now,
+                ]);
         }
     }
 
@@ -132,10 +221,15 @@ class AlarmLog extends Model
             ? $db->raw("COALESCE(NULLIF(d.nm_dokter, ''), NULLIF(drp.nm_dokter, ''), '-') as nama_dokter")
             : $db->raw("COALESCE(NULLIF(drp.nm_dokter, ''), '-') as nama_dokter");
 
+        $racikanSelect = $unit === 'apotek'
+            ? $db->raw('EXISTS (SELECT 1 FROM resep_dokter_racikan rr WHERE rr.no_resep = p.' . $keyColumn . ') as is_racikan')
+            : $db->raw('0 as is_racikan');
+
         return $query
             ->limit($limit)
             ->select([
                 'a.id as alarm_id',
+                'a.revisi_count',
                 $db->raw('p.' . $keyColumn . ' as kode_permintaan'),
                 'p.no_rawat',
                 'a.waktu_terdeteksi',
@@ -143,6 +237,7 @@ class AlarmLog extends Model
                 $timeColumn ? $db->raw('p.' . $timeColumn . ' as jam_sumber') : $db->raw('NULL as jam_sumber'),
                 $db->raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
                 $doctorSelect,
+                $racikanSelect,
                 $db->raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
             ])
             ->get()
@@ -166,6 +261,8 @@ class AlarmLog extends Model
                     'nama_pasien' => (string) ($row->nama_pasien ?? '-'),
                     'nama_dokter' => (string) ($row->nama_dokter ?? '-'),
                     'jenis_rawat' => self::formatJenisRawat($row->raw_jenis_rawat),
+                    'is_racikan' => (bool) ($row->is_racikan ?? false),
+                    'revisi_count' => (int) ($row->revisi_count ?? 0),
                     'waktu_masuk' => $waktuMasuk,
                     'waktu_selesai' => $isAck ? \Carbon\Carbon::parse($row->waktu_ack)->format('H:i:s') : '-',
                     'status' => $status,

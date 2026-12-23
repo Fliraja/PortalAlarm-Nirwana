@@ -116,6 +116,22 @@
             margin-top: 2px;
         }
 
+        .racik-judul {
+            font-weight: bold;
+        }
+
+        .racik-bahan-row td {
+            padding-top: 1px;
+            padding-bottom: 1px;
+            font-size: 9pt;
+        }
+
+        .racik-meta-row td {
+            padding-top: 2px;
+            padding-bottom: 5px;
+            font-size: 9pt;
+        }
+
         .col-qty {
             width: 28mm;
             text-align: right;
@@ -207,8 +223,11 @@
         </tr>
     </table>
 
+    @php
+        $racikan = $racikan ?? collect();
+    @endphp
     <table class="items-table">
-        @forelse($items as $item)
+        @foreach($items as $item)
             <tr>
                 <td class="col-no">R/</td>
                 <td class="col-name">
@@ -219,11 +238,41 @@
                 </td>
                 <td class="col-qty">{{ $item['jml_formatted'] }}{{ $item['kode_sat'] !== '' ? ' ' . $item['kode_sat'] : '' }}</td>
             </tr>
-        @empty
+        @endforeach
+
+        @foreach($racikan as $grup)
+            <tr>
+                <td class="col-no">R/</td>
+                <td class="col-name racik-judul">{{ $grup['judul'] }}</td>
+                <td class="col-qty">{{ trim(($grup['jml_dr_formatted'] ?? '') . ' ' . ($grup['satuan_racik'] ?? '')) }}</td>
+            </tr>
+            @foreach($grup['detail'] as $bahan)
+                <tr class="racik-bahan-row">
+                    <td class="col-no"></td>
+                    <td class="col-name">- {{ $bahan['nama_brng'] }}{{ ! empty($bahan['takaran']) ? ' (' . $bahan['takaran'] . ')' : '' }}</td>
+                    <td class="col-qty">{{ $bahan['jml_formatted'] }}{{ $bahan['kode_sat'] !== '' ? ' ' . $bahan['kode_sat'] : '' }}</td>
+                </tr>
+            @endforeach
+            @if(! empty($grup['aturan_pakai']) || ! empty($grup['keterangan']))
+                <tr class="racik-meta-row">
+                    <td class="col-no"></td>
+                    <td colspan="2" class="col-name">
+                        @if(! empty($grup['aturan_pakai']))
+                            <div>{{ $grup['aturan_pakai'] }}</div>
+                        @endif
+                        @if(! empty($grup['keterangan']))
+                            <div>Ket: {{ $grup['keterangan'] }}</div>
+                        @endif
+                    </td>
+                </tr>
+            @endif
+        @endforeach
+
+        @if($items->isEmpty() && $racikan->isEmpty())
             <tr>
                 <td colspan="3" class="empty-items">(Belum ada item obat tercatat. Periksa detail resep di Khanza.)</td>
             </tr>
-        @endforelse
+        @endif
     </table>
 
     <table class="signature-table">

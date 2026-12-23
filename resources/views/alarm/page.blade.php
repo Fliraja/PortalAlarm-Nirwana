@@ -433,6 +433,39 @@
             color: #475569;
         }
 
+        .badge-racikan {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: #f3e8ff;
+            color: #6b21a8;
+            border: 1px solid #d8b4fe;
+            white-space: nowrap;
+        }
+
+        .badge-revisi {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            background: #ffedd5;
+            color: #9a3412;
+            border: 1px solid #fdba74;
+            white-space: nowrap;
+        }
+
+        .badge-cell-group {
+            display: inline-flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+
         .badge-status-arsip {
             display: inline-flex;
             align-items: center;
@@ -710,6 +743,12 @@
                                     };
                                 @endphp
                                 <span class="badge-jenis-rawat {{ $rawatClass }}">{{ $alarm->jenis_rawat ?? '-' }}</span>
+                                @if(! empty($alarm->is_racikan))
+                                    <span class="badge-racikan">Racikan</span>
+                                @endif
+                                @if(($alarm->revisi_count ?? 0) > 0)
+                                    <span class="badge-revisi">Tambahan Resep</span>
+                                @endif
                             </div>
                             <div class="alarm-patient">{{ $alarm->nama_pasien ?? '-' }}</div>
                             <div class="alarm-doctor">Dokter: {{ $alarm->nama_dokter ?? '-' }}</div>
@@ -809,7 +848,17 @@
                                 <td style="font-family: monospace; font-weight: 600;">{{ $log['kode_permintaan'] }}</td>
                                 <td style="font-weight: 600;">{{ $log['nama_pasien'] ?? '-' }}</td>
                                 <td>{{ $log['nama_dokter'] ?? '-' }}</td>
-                                <td><span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log['jenis_rawat'] ?? '-' }}</span></td>
+                                <td>
+                                    <div class="badge-cell-group">
+                                        <span class="badge-jenis-rawat {{ $logRawatClass }}">{{ $log['jenis_rawat'] ?? '-' }}</span>
+                                        @if(! empty($log['is_racikan']))
+                                            <span class="badge-racikan">Racikan</span>
+                                        @endif
+                                        @if(($log['revisi_count'] ?? 0) > 0)
+                                            <span class="badge-revisi">Tambahan Resep</span>
+                                        @endif
+                                    </div>
+                                </td>
                                 <td>{{ $log['waktu_masuk'] ?? '-' }}</td>
                                 <td>{{ $log['waktu_selesai'] ?? '-' }}</td>
                                 <td>
@@ -882,7 +931,7 @@
 
         // Populate initial server-rendered active alarms
         @foreach($activeAlarms as $alarm)
-            seenAlarmIds.add({{ $alarm->id }});
+            seenAlarmIds.add("{{ $alarm->id }}:{{ (int) ($alarm->revisi_count ?? 0) }}");
             activeAlarmsMap.set({{ $alarm->id }}, {
                 id: {{ $alarm->id }},
                 kode_permintaan: @json($alarm->kode_permintaan),
@@ -890,6 +939,8 @@
                 nama_pasien: @json($alarm->nama_pasien ?? '-'),
                 nama_dokter: @json($alarm->nama_dokter ?? '-'),
                 jenis_rawat: @json($alarm->jenis_rawat ?? '-'),
+                is_racikan: @json((bool) ($alarm->is_racikan ?? false)),
+                revisi_count: {{ (int) ($alarm->revisi_count ?? 0) }},
                 waktu_terdeteksi: @json($alarm->waktu_terdeteksi?->toIso8601String()),
                 jam: @json($alarm->waktu_terdeteksi?->format('H:i:s')),
                 keterangan: ''
@@ -1119,10 +1170,18 @@
             }
 
             try {
-                const notif = new Notification(`🚨 Permintaan Baru [${item.kode_permintaan}]`, {
+                const isRevisi = Number(item.revisi_count || 0) > 0;
+                const isRacikan = Boolean(item.is_racikan);
+                const notifTitle = isRevisi
+                    ? `🚨 Tambahan Resep${isRacikan ? ' (Racikan)' : ''} [${item.kode_permintaan}]`
+                    : (isRacikan
+                        ? `🚨 Resep Racikan Baru [${item.kode_permintaan}]`
+                        : `🚨 Permintaan Baru [${item.kode_permintaan}]`);
+
+                const notif = new Notification(notifTitle, {
                     body: `Pasien: ${item.nama_pasien || '-'} (${item.jenis_rawat || '-'})\nDokter: ${item.nama_dokter || '-'}\nNo. Rawat: ${item.no_rawat}`,
                     icon: '{{ asset("favicon.ico") }}',
-                    tag: 'alarm-' + item.id,
+                    tag: `alarm-${item.id}-rev-${Number(item.revisi_count || 0)}`,
                     requireInteraction: true
                 });
 
@@ -1145,6 +1204,17 @@
                 ? 'badge-rawat-ralan'
                 : (label === 'Ranap' ? 'badge-rawat-ranap' : 'badge-rawat-default');
             return `<span class="badge-jenis-rawat ${cls}">${escapeHtml(label)}</span>`;
+        }
+
+        function renderApotekExtraBadges(item) {
+            let html = '';
+            if (item && item.is_racikan) {
+                html += '<span class="badge-racikan">Racikan</span>';
+            }
+            if (item && Number(item.revisi_count || 0) > 0) {
+                html += '<span class="badge-revisi">Tambahan Resep</span>';
+            }
+            return html;
         }
 
         // Render Main Page Active Alarms List
@@ -1180,6 +1250,7 @@
                                 <span class="alarm-code">${escapeHtml(alarm.kode_permintaan)}</span>
                                 <span class="alarm-badge-rawat">No. Rawat: ${escapeHtml(alarm.no_rawat)}</span>
                                 ${renderJenisRawatBadge(alarm.jenis_rawat)}
+                                ${renderApotekExtraBadges(alarm)}
                             </div>
                             <div class="alarm-patient">${escapeHtml(alarm.nama_pasien || '-')}</div>
                             <div class="alarm-doctor">Dokter: ${escapeHtml(alarm.nama_dokter || '-')}</div>
@@ -1259,7 +1330,9 @@
                         item.no_rawat,
                         item.nama_pasien,
                         item.nama_dokter,
-                        item.jenis_rawat
+                        item.jenis_rawat,
+                        item.is_racikan ? 'racikan' : '',
+                        Number(item.revisi_count || 0) > 0 ? 'tambahan revisi' : ''
                     ].join(' ').toLowerCase();
                     return haystack.includes(keyword);
                 });
@@ -1295,7 +1368,7 @@
                         <td style="font-family: monospace; font-weight: 600;">${escapeHtml(log.kode_permintaan)}</td>
                         <td style="font-weight: 600;">${escapeHtml(log.nama_pasien || '-')}</td>
                         <td>${escapeHtml(log.nama_dokter || '-')}</td>
-                        <td>${renderJenisRawatBadge(log.jenis_rawat)}</td>
+                        <td><div class="badge-cell-group">${renderJenisRawatBadge(log.jenis_rawat)}${renderApotekExtraBadges(log)}</div></td>
                         <td>${escapeHtml(log.waktu_masuk)}</td>
                         <td>${escapeHtml(log.waktu_selesai)}</td>
                         <td>${statusBadge}</td>
@@ -1408,9 +1481,10 @@
                 activeFromApi.forEach((item) => {
                     currentApiIds.add(item.id);
 
-                    // Check if this ID is new
-                    if (!seenAlarmIds.has(item.id)) {
-                        seenAlarmIds.add(item.id);
+                    // Cek ID + revisi_count agar tambahan resep sesudah ack memicu alarm & toast ulang
+                    const seenKey = `${item.id}:${Number(item.revisi_count || 0)}`;
+                    if (!seenAlarmIds.has(seenKey)) {
+                        seenAlarmIds.add(seenKey);
                         hasNewOrder = true;
                         triggerDesktopNotification(item);
                     }
@@ -1707,16 +1781,17 @@
                 targetCtx.stroke();
                 y += Math.round(2 * pxPerMm);
 
-                // 3. Daftar Item Obat (tanpa harga & tanpa aturan pakai)
+                // 3. Daftar Item Obat Non-Racikan & Kelompok Racikan (tanpa harga)
                 const items = Array.isArray(data.items) ? data.items : [];
-                if (items.length === 0) {
+                const racikan = Array.isArray(data.racikan) ? data.racikan : [];
+                if (items.length === 0 && racikan.length === 0) {
                     targetCtx.font = `400 19px ${fontFamily}`;
                     targetCtx.textAlign = 'center';
                     targetCtx.fillText('(Belum ada item obat tercatat. Cek di Khanza.)', padX + contentWidth / 2, y);
                     y += 30;
                 } else {
                     const noColW = Math.round(7.5 * pxPerMm);
-                    const qtyColReserve = Math.round(19 * pxPerMm);
+                    const qtyColReserve = Math.round(21 * pxPerMm);
                     const nameX = padX + noColW;
                     const nameMaxW = contentWidth - noColW - qtyColReserve;
                     const aturanMaxW = contentWidth - noColW;
@@ -1750,6 +1825,68 @@
                         }
 
                         y += 6;
+                    });
+
+                    racikan.forEach((grup) => {
+                        const headerQty = [grup.jml_dr_formatted, grup.satuan_racik].filter(Boolean).join(' ');
+
+                        targetCtx.font = `700 20px ${fontFamily}`;
+                        targetCtx.textAlign = 'left';
+                        targetCtx.fillText('R/', padX, y);
+
+                        if (headerQty) {
+                            targetCtx.textAlign = 'right';
+                            targetCtx.fillText(headerQty, rightEdge, y);
+                        }
+
+                        targetCtx.textAlign = 'left';
+                        const judulLines = wrapCanvasText(targetCtx, grup.judul || 'Racikan', nameMaxW);
+                        judulLines.forEach((line) => {
+                            targetCtx.fillText(line, nameX, y);
+                            y += 25;
+                        });
+
+                        const details = Array.isArray(grup.detail) ? grup.detail : [];
+                        details.forEach((bahan) => {
+                            const bahanLabel = bahan.takaran
+                                ? `- ${bahan.nama_brng} (${bahan.takaran})`
+                                : `- ${bahan.nama_brng}`;
+                            const bahanQty = bahan.kode_sat
+                                ? `${bahan.jml_formatted} ${bahan.kode_sat}`
+                                : `${bahan.jml_formatted}`;
+
+                            targetCtx.font = `600 18px ${fontFamily}`;
+                            targetCtx.textAlign = 'right';
+                            targetCtx.fillText(bahanQty, rightEdge, y);
+
+                            targetCtx.font = `400 18px ${fontFamily}`;
+                            targetCtx.textAlign = 'left';
+                            const bahanLines = wrapCanvasText(targetCtx, bahanLabel, nameMaxW);
+                            bahanLines.forEach((line) => {
+                                targetCtx.fillText(line, nameX, y);
+                                y += 22;
+                            });
+                        });
+
+                        if (grup.aturan_pakai) {
+                            targetCtx.font = `400 18px ${fontFamily}`;
+                            targetCtx.textAlign = 'left';
+                            wrapCanvasText(targetCtx, grup.aturan_pakai, aturanMaxW).forEach((line) => {
+                                targetCtx.fillText(line, nameX, y);
+                                y += 22;
+                            });
+                        }
+
+                        if (grup.keterangan) {
+                            targetCtx.font = `400 18px ${fontFamily}`;
+                            targetCtx.textAlign = 'left';
+                            wrapCanvasText(targetCtx, `Ket: ${grup.keterangan}`, aturanMaxW).forEach((line) => {
+                                targetCtx.fillText(line, nameX, y);
+                                y += 22;
+                            });
+                        }
+
+                        y += 8;
                     });
                 }
 
@@ -2047,9 +2184,10 @@
 
             line('-'.repeat(cols));
 
-            // Daftar obat (tanpa harga & tanpa aturan pakai)
+            // Daftar obat non-racikan & kelompok racikan (tanpa harga)
             const items = Array.isArray(data.items) ? data.items : [];
-            if (items.length === 0) {
+            const racikan = Array.isArray(data.racikan) ? data.racikan : [];
+            if (items.length === 0 && racikan.length === 0) {
                 push([0x1B, 0x61, 0x01]);
                 line('(Belum ada item obat tercatat. Cek di Khanza.)');
                 push([0x1B, 0x61, 0x00]);
@@ -2069,6 +2207,45 @@
                         wrapPlainText(item.aturan_pakai, cols - 3).forEach((al) => {
                             line('   ' + al);
                         });
+                    }
+                });
+
+                racikan.forEach((grup) => {
+                    const rPrefix = 'R/ ';
+                    const headerQty = [grup.jml_dr_formatted, grup.satuan_racik].filter(Boolean).join(' ');
+                    const qtyCol = Math.max(headerQty.length + 1, 12);
+                    const nameCol = Math.max(12, cols - rPrefix.length - qtyCol);
+                    const judulLines = wrapPlainText(grup.judul || 'Racikan', nameCol);
+
+                    push([0x1B, 0x45, 0x01]);
+                    line(rPrefix + judulLines[0].padEnd(nameCol, ' ') + headerQty.padStart(qtyCol, ' '));
+                    for (let i = 1; i < judulLines.length; i++) {
+                        line('   ' + judulLines[i]);
+                    }
+                    push([0x1B, 0x45, 0x00]);
+
+                    const details = Array.isArray(grup.detail) ? grup.detail : [];
+                    details.forEach((bahan) => {
+                        const bahanLabel = bahan.takaran
+                            ? `- ${bahan.nama_brng} (${bahan.takaran})`
+                            : `- ${bahan.nama_brng}`;
+                        const bahanQty = bahan.kode_sat
+                            ? `${bahan.jml_formatted} ${bahan.kode_sat}`
+                            : `${bahan.jml_formatted}`;
+                        const bQtyCol = Math.max(bahanQty.length + 1, 10);
+                        const bNameCol = Math.max(12, cols - 3 - bQtyCol);
+                        const bLines = wrapPlainText(bahanLabel, bNameCol);
+                        line('   ' + bLines[0].padEnd(bNameCol, ' ') + bahanQty.padStart(bQtyCol, ' '));
+                        for (let i = 1; i < bLines.length; i++) {
+                            line('     ' + bLines[i]);
+                        }
+                    });
+
+                    if (grup.aturan_pakai) {
+                        wrapPlainText(grup.aturan_pakai, cols - 3).forEach((al) => line('   ' + al));
+                    }
+                    if (grup.keterangan) {
+                        wrapPlainText(`Ket: ${grup.keterangan}`, cols - 3).forEach((kl) => line('   ' + kl));
                     }
                 });
             }

@@ -19,11 +19,16 @@ class ResepTteQrService
      * menggunakan tabel rme_dokumen tanpa mengubah struktur tabel.
      *
      * @param  Collection<int, object>  $nonRacikan
-     * @param  Collection<int, object>  $racikan
+     * @param  Collection<int, object>  $racikanDetails
+     * @param  Collection<int, object>|null  $racikanHeaders
      * @return array{data_uri: string, token: string, url: string}|null
      */
-    public function untukResep(object $resep, Collection $nonRacikan, Collection $racikan): ?array
-    {
+    public function untukResep(
+        object $resep,
+        Collection $nonRacikan,
+        Collection $racikanDetails,
+        ?Collection $racikanHeaders = null
+    ): ?array {
         if (! config('alarm.apotek_print.tte_qr_enabled', false)) {
             return null;
         }
@@ -34,7 +39,7 @@ class ResepTteQrService
             return null;
         }
 
-        $sidik = $this->hitungSidik($resep, $nonRacikan, $racikan);
+        $sidik = $this->hitungSidik($resep, $nonRacikan, $racikanDetails, $racikanHeaders);
 
         try {
             $token = $this->cariToken($noRawat, $sidik);
@@ -86,14 +91,19 @@ class ResepTteQrService
     }
 
     /**
-     * Hitung sidik SHA-1 isi resep (menyertakan no_resep agar beberapa resep dalam
-     * satu no_rawat tidak bentrok pada unique index uq_rme_dokumen_versi).
+     * Hitung sidik SHA-1 isi resep (menyertakan no_resep, header racikan, dan komposisi
+     * agar perubahan jumlah bungkus/dosis menghasilkan versi token yang akurat).
      *
      * @param  Collection<int, object>  $nonRacikan
-     * @param  Collection<int, object>  $racikan
+     * @param  Collection<int, object>  $racikanDetails
+     * @param  Collection<int, object>|null  $racikanHeaders
      */
-    public function hitungSidik(object $resep, Collection $nonRacikan, Collection $racikan): string
-    {
+    public function hitungSidik(
+        object $resep,
+        Collection $nonRacikan,
+        Collection $racikanDetails,
+        ?Collection $racikanHeaders = null
+    ): string {
         $barisNonRacik = $nonRacikan
             ->sortBy(fn ($item) => (string) ($item->kode_brng ?? ''))
             ->map(fn ($item) => sprintf(
@@ -104,16 +114,29 @@ class ResepTteQrService
             ->values()
             ->all();
 
-        $barisRacik = $racikan
+        $barisHeaderRacik = ($racikanHeaders ?? collect())
+            ->sortBy(fn ($h) => (int) ($h->no_racik ?? 0))
+            ->map(fn ($h) => sprintf(
+                'RH:%s:%s:%s',
+                trim((string) ($h->no_racik ?? '')),
+                trim((string) ($h->kd_racik ?? '')),
+                (int) ($h->jml_dr ?? 0)
+            ))
+            ->values()
+            ->all();
+
+        $barisDetailRacik = $racikanDetails
             ->sortBy(fn ($item) => sprintf(
                 '%04d:%s',
                 (int) ($item->no_racik ?? 0),
                 (string) ($item->kode_brng ?? '')
             ))
             ->map(fn ($item) => sprintf(
-                'R:%s:%s:%s',
+                'RD:%s:%s:%s:%s:%s',
                 trim((string) ($item->no_racik ?? '')),
                 trim((string) ($item->kode_brng ?? '')),
+                number_format((float) ($item->p1 ?? 0), 4, '.', ''),
+                number_format((float) ($item->p2 ?? 0), 4, '.', ''),
                 number_format((float) ($item->jml ?? 0), 4, '.', '')
             ))
             ->values()
@@ -124,7 +147,7 @@ class ResepTteQrService
             trim((string) ($resep->kd_dokter ?? '')),
             trim((string) ($resep->tgl_peresepan ?? '')),
             trim((string) ($resep->jam_peresepan ?? '')),
-        ], $barisNonRacik, $barisRacik);
+        ], $barisNonRacik, $barisHeaderRacik, $barisDetailRacik);
 
         return sha1(implode("\x1f", $elemen));
     }
