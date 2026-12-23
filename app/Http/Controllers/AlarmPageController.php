@@ -60,21 +60,29 @@ class AlarmPageController extends Controller
             ? DB::raw("COALESCE(NULLIF(d.nm_dokter, ''), NULLIF(drp.nm_dokter, ''), '-') as nama_dokter")
             : DB::raw("COALESCE(NULLIF(drp.nm_dokter, ''), '-') as nama_dokter");
 
+        $racikanSelect = $unit === 'apotek'
+            ? DB::raw('EXISTS (SELECT 1 FROM resep_dokter_racikan rr WHERE rr.no_resep = a.kode_permintaan) as is_racikan')
+            : DB::raw('0 as is_racikan');
+
         $activeAlarms = $activeQuery
             ->select([
                 'a.id',
                 'a.kode_permintaan',
                 'a.no_rawat',
+                'a.revisi_count',
                 'a.waktu_terdeteksi',
                 'a.waktu_ack',
                 DB::raw("COALESCE(ps.nm_pasien, '-') as nama_pasien"),
                 $doctorSelect,
+                $racikanSelect,
                 DB::raw("COALESCE(NULLIF(p.status, ''), rp.status_lanjut, '') as raw_jenis_rawat"),
             ])
             ->get()
             ->map(function ($row) {
                 $row->waktu_terdeteksi = $row->waktu_terdeteksi ? Carbon::parse($row->waktu_terdeteksi) : null;
                 $row->jenis_rawat = AlarmLog::formatJenisRawat($row->raw_jenis_rawat);
+                $row->is_racikan = (bool) ($row->is_racikan ?? false);
+                $row->revisi_count = (int) ($row->revisi_count ?? 0);
                 return $row;
             });
 

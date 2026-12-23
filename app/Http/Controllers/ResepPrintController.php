@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\ResepTteQrService;
+use App\Support\RacikanFormat;
 use Carbon\Carbon;
 use Dompdf\Dompdf;
 use Dompdf\Options;
@@ -26,6 +27,7 @@ class ResepPrintController extends Controller
             'kop' => $payload['kop'],
             'resep' => $payload['resep'],
             'items' => $payload['items'],
+            'racikan' => $payload['racikan'],
             'tanggalResep' => $payload['tanggalResep'],
             'tteQr' => $payload['tteQr'],
             'autoprint' => ! $qzMode && $request->query('autoprint') !== '0',
@@ -47,6 +49,7 @@ class ResepPrintController extends Controller
                 'kd_dokter' => $payload['resep']->kd_dokter,
             ],
             'items' => $payload['items']->values()->all(),
+            'racikan' => $payload['racikan']->values()->all(),
             'tanggal_resep' => $payload['tanggalResep'],
             'tte_qr_data_uri' => $payload['tteQr']['data_uri'] ?? null,
         ]);
@@ -60,6 +63,7 @@ class ResepPrintController extends Controller
             'kop' => $payload['kop'],
             'resep' => $payload['resep'],
             'items' => $payload['items'],
+            'racikan' => $payload['racikan'],
             'tanggalResep' => $payload['tanggalResep'],
             'tteQr' => $payload['tteQr'],
         ])->render();
@@ -128,26 +132,41 @@ class ResepPrintController extends Controller
             ])
             ->get();
 
-        $racikan = DB::connection('khanza')
+        $racikanHeaders = DB::connection('khanza')
+            ->table('resep_dokter_racikan as rdr')
+            ->leftJoin('metode_racik as mr', 'mr.kd_racik', '=', 'rdr.kd_racik')
+            ->where('rdr.no_resep', $noResep)
+            ->orderByRaw('CAST(rdr.no_racik AS UNSIGNED) ASC')
+            ->select([
+                'rdr.no_racik',
+                'rdr.nama_racik',
+                'rdr.kd_racik',
+                'mr.nm_racik',
+                'rdr.jml_dr',
+                'rdr.aturan_pakai',
+                'rdr.keterangan',
+            ])
+            ->get();
+
+        $racikanDetailsRaw = DB::connection('khanza')
             ->table('resep_dokter_racikan_detail as rdrd')
             ->join('databarang as db', 'db.kode_brng', '=', 'rdrd.kode_brng')
-            ->leftJoin('resep_dokter_racikan as rdr', function ($join) {
-                $join->on('rdr.no_resep', '=', 'rdrd.no_resep')
-                    ->on('rdr.no_racik', '=', 'rdrd.no_racik');
-            })
             ->where('rdrd.no_resep', $noResep)
-            ->orderBy('rdrd.no_racik', 'asc')
+            ->orderByRaw('CAST(rdrd.no_racik AS UNSIGNED) ASC')
+            ->orderBy('db.nama_brng', 'asc')
             ->select([
                 'rdrd.no_racik',
                 'rdrd.kode_brng',
                 'db.nama_brng',
-                'rdrd.jml',
                 'db.kode_sat',
-                'rdr.aturan_pakai',
+                'rdrd.p1',
+                'rdrd.p2',
+                'rdrd.kandungan',
+                'rdrd.jml',
             ])
             ->get();
 
-        $items = $nonRacikan->concat($racikan)->values()->map(function ($item, int $index) {
+        $items = $nonRacikan->values()->map(function ($item, int $index) {
             $aturan = trim((string) ($item->aturan_pakai ?? ''));
             if ($aturan === '-') {
                 $aturan = '';
@@ -156,14 +175,74 @@ class ResepPrintController extends Controller
             return [
                 'no' => $index + 1,
                 'nama_brng' => (string) $item->nama_brng,
-                'jml_formatted' => $this->formatJumlah((float) $item->jml),
+                'jml_formatted' => RacikanFormat::angka((float) $item->jml),
                 'kode_sat' => trim((string) ($item->kode_sat ?? '')),
                 'aturan_pakai' => $aturan,
             ];
         });
 
+        $detailsByNoRacik = $racikanDetailsRaw->groupBy(fn ($d) => (string) $d->no_racik);
+        $handledNoRacik = [];
+
+        $formatDetailList = static function ($detailCollection): array {
+            return collect($detailCollection)->map(static function ($d): array {
+                return [
+                    'nama_brng' => trim((string) $d->nama_brng),
+                    'takaran' => RacikanFormat::takaranBahan(
+                        (float) ($d->p1 ?? 1),
+                        (float) ($d->p2 ?? 1),
+                        $d->kandungan ?? null,
+                        $d->kode_sat ?? ''
+                    ),
+                    'jml_formatted' => RacikanFormat::angka((float) ($d->jml ?? 0)),
+                    'kode_sat' => trim((string) ($d->kode_sat ?? '')),
+                ];
+            })->values()->all();
+        };
+
+        $racikanGroups = $racikanHeaders->map(function ($h) use ($detailsByNoRacik, &$handledNoRacik, $formatDetailList): array {
+            $noRacik = (string) $h->no_racik;
+            $handledNoRacik[] = $noRacik;
+
+            $aturan = trim((string) ($h->aturan_pakai ?? ''));
+            if ($aturan === '-') {
+                $aturan = '';
+            }
+
+            $ket = trim((string) ($h->keterangan ?? ''));
+            if ($ket === '-') {
+                $ket = '';
+            }
+
+            return [
+                'no_racik' => $noRacik,
+                'judul' => RacikanFormat::judul($h->nama_racik ?? '', $h->nm_racik ?? ''),
+                'jml_dr_formatted' => RacikanFormat::angka((float) ($h->jml_dr ?? 0)),
+                'satuan_racik' => RacikanFormat::satuan($h->nm_racik ?? ''),
+                'aturan_pakai' => $aturan,
+                'keterangan' => $ket,
+                'detail' => $formatDetailList($detailsByNoRacik->get($noRacik, collect())),
+            ];
+        });
+
+        // Fallback: jika ada baris detail racikan yatim tanpa header, tetap tampilkan
+        foreach ($detailsByNoRacik as $noRacik => $orphanDetails) {
+            if (in_array((string) $noRacik, $handledNoRacik, true)) {
+                continue;
+            }
+            $racikanGroups->push([
+                'no_racik' => (string) $noRacik,
+                'judul' => 'Racikan #' . $noRacik,
+                'jml_dr_formatted' => '',
+                'satuan_racik' => '',
+                'aturan_pakai' => '',
+                'keterangan' => '',
+                'detail' => $formatDetailList($orphanDetails),
+            ]);
+        }
+
         $kop = $this->getHospitalKop();
-        $tteQr = $this->tteQrService->untukResep($resep, $nonRacikan, $racikan);
+        $tteQr = $this->tteQrService->untukResep($resep, $nonRacikan, $racikanDetailsRaw, $racikanHeaders);
 
         $tanggalResep = (! empty($resep->tgl_peresepan) && $resep->tgl_peresepan !== '0000-00-00')
             ? $resep->tgl_peresepan
@@ -173,6 +252,7 @@ class ResepPrintController extends Controller
             'kop' => $kop,
             'resep' => $resep,
             'items' => $items,
+            'racikan' => $racikanGroups->values(),
             'tanggalResep' => $tanggalResep,
             'tteQr' => $tteQr,
         ];
